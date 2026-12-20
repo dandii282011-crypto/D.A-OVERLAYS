@@ -750,6 +750,52 @@ class OverlayService : Service() {
         Toast.makeText(this, "Semua widget dihapus", Toast.LENGTH_SHORT).show()
     }
 
+    private fun saveWidgets() {
+        if (!::wm.isInitialized) return
+        val array = JSONArray()
+        widgets.values.forEach { item ->
+            array.put(JSONObject().apply {
+                put("id", item.id); put("web", item.web)
+                put("x", item.lp.x); put("y", item.lp.y)
+                put("width", item.lp.width); put("height", item.lp.height)
+                put("text", item.text); put("url", item.url)
+                put("size", item.size.toDouble()); put("color", item.color)
+                put("opacity", item.opacity)
+            })
+        }
+        getSharedPreferences("da_overlay_state", MODE_PRIVATE).edit()
+            .putString("widgets", array.toString()).putInt("next_id", nextId).apply()
+    }
+
+    private fun restoreWidgets() {
+        val prefs = getSharedPreferences("da_overlay_state", MODE_PRIVATE)
+        val raw = prefs.getString("widgets", null) ?: return
+        try {
+            val array = JSONArray(raw)
+            for (i in 0 until array.length()) {
+                val saved = array.getJSONObject(i)
+                val id = saved.optInt("id", nextId)
+                val item = createWidget(saved.optBoolean("web", false))
+                if (item.id != id) {
+                    widgets.remove(item.id); widgets[id] = item
+                    (item.header.getChildAt(0) as? TextView)?.text = if (item.web) "Web $id" else "Text $id"
+                }
+                item.text = saved.optString("text", ""); item.url = saved.optString("url", "")
+                item.size = saved.optDouble("size", 34.0).toFloat()
+                item.color = saved.optInt("color", Color.WHITE); item.opacity = saved.optInt("opacity", 100)
+                item.lp.x = saved.optInt("x", item.lp.x); item.lp.y = saved.optInt("y", item.lp.y)
+                item.lp.width = saved.optInt("width", item.lp.width); item.lp.height = saved.optInt("height", item.lp.height)
+                clamp(item.lp)
+                item.textView?.apply { text = item.text.ifBlank { "Tulis teks di sini" }; textSize = item.size; setTextColor(item.color) }
+                item.webView?.apply { alpha = item.opacity / 100f; if (item.url.isNotBlank()) loadUrl(item.url) }
+                try { wm.updateViewLayout(item.root, item.lp) } catch (_: Exception) {}
+                if (!item.web) lastTextId = id
+                nextId = max(nextId, id + 1)
+            }
+            nextId = max(nextId, prefs.getInt("next_id", nextId)); refreshWidgets()
+        } catch (_: Exception) { Toast.makeText(this, "Data overlay tersimpan tidak dapat dibaca", Toast.LENGTH_LONG).show() }
+    }
+
     private fun remove(view: View?) {
         if (view != null) try { wm.removeView(view) } catch (_: Exception) {}
     }
