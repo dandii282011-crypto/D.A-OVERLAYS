@@ -82,19 +82,19 @@ class OverlayService : Service() {
             setPadding(dp(6), 0, dp(4), 0)
         }
         bar.addView(TextView(this).apply {
-            text = "D.A OVERLAYS"
+            setText("D.A OVERLAYS")
             textSize = 11f
             setTextColor(0xFFB8C5FF.toInt())
         }, LinearLayout.LayoutParams(0, dp(36), 1f))
         val minimize = TextView(this).apply {
-            text = "—"
+            setText("—")
             textSize = 22f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setPadding(dp(12), 0, dp(12), 0)
         }
         val close = TextView(this).apply {
-            text = "×"
+            setText("×")
             textSize = 22f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
