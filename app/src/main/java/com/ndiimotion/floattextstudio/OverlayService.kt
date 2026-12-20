@@ -12,6 +12,7 @@ import android.os.IBinder
 import android.text.InputType
 import android.view.*
 import android.view.inputmethod.InputMethodManager
+import android.view.ScaleGestureDetector
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -256,22 +257,20 @@ class OverlayService : Service() {
         val id = nextWebId++
         val frame = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.TRANSPARENT); setStroke(dp(1), 0xFF8B5CF6.toInt())
-            }
+            setBackgroundColor(Color.TRANSPARENT)
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(0xE6252538.toInt())
+            setBackgroundColor(Color.TRANSPARENT)
         }
         val title = TextView(this).apply {
-            text = "WEB SOURCE $id"; textSize = 11f; setTextColor(Color.WHITE)
-            setPadding(dp(9), dp(8), dp(4), dp(8))
+            text = "WEB $id"; textSize = 10f; setTextColor(0xCCFFFFFF.toInt())
+            setPadding(dp(5), dp(3), dp(4), dp(3)); setBackgroundColor(0x55000000)
         }
         header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
         val close = TextView(this).apply {
-            text = "×"; textSize = 20f; setTextColor(Color.WHITE)
-            setPadding(dp(12), dp(3), dp(12), dp(3))
+            text = "×"; textSize = 17f; setTextColor(Color.WHITE)
+            setPadding(dp(8), dp(1), dp(8), dp(1)); setBackgroundColor(0x55000000)
             setOnClickListener { removeWebSource(id) }
         }
         header.addView(close)
@@ -287,6 +286,12 @@ class OverlayService : Service() {
         }
         frame.addView(header, LinearLayout.LayoutParams(-1, dp(34)))
         frame.addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
+        val resize = TextView(this).apply {
+            text = "⤢"; textSize = 17f; gravity = Gravity.CENTER
+            setTextColor(0xCCFFFFFF.toInt()); setBackgroundColor(0x55000000)
+            setPadding(dp(5), 0, dp(5), 0)
+        }
+        frame.addView(resize, LinearLayout.LayoutParams(dp(34), dp(27)).apply { gravity = Gravity.END })
         val width = (resources.displayMetrics.widthPixels * 0.78f).toInt().coerceAtLeast(dp(220))
         val height = (resources.displayMetrics.heightPixels * 0.32f).toInt().coerceAtLeast(dp(180))
         val p = lp(width, height).apply {
@@ -297,6 +302,22 @@ class OverlayService : Service() {
         webFrames[id] = frame
         webViews[id] = view
         drag(title, frame, p)
+        resize.setOnTouchListener(object : View.OnTouchListener {
+            var startX = 0f; var startY = 0f; var startW = 0; var startH = 0
+            override fun onTouch(v: View, e: MotionEvent): Boolean {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { startX=e.rawX; startY=e.rawY; startW=p.width; startH=p.height; return true }
+                    MotionEvent.ACTION_MOVE -> {
+                        p.width = (startW + e.rawX - startX).toInt().coerceIn(dp(150), resources.displayMetrics.widthPixels)
+                        p.height = (startH + e.rawY - startY).toInt().coerceIn(dp(120), resources.displayMetrics.heightPixels)
+                        try { wm.updateViewLayout(frame, p) } catch (_: Exception) {}
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> return true
+                }
+                return true
+            }
+        })
     }
 
     private fun removeWebSource(id: Int) {
@@ -311,17 +332,19 @@ class OverlayService : Service() {
     }
 
     private fun drag(handle: View, target: View, params: WindowManager.LayoutParams) {
-        var sx = 0; var sy = 0; var ox = 0; var oy = 0
+        var sx = 0f; var sy = 0f; var ox = 0; var oy = 0; var moved = false
         handle.setOnTouchListener { _, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> { sx = event.rawX.toInt(); sy = event.rawY.toInt(); ox = params.x; oy = params.y; true }
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { sx=event.rawX; sy=event.rawY; ox=params.x; oy=params.y; moved=false; true }
                 MotionEvent.ACTION_MOVE -> {
-                    params.x = ox + event.rawX.toInt() - sx
-                    params.y = oy + event.rawY.toInt() - sy
-                    try { wm.updateViewLayout(target, params) } catch (_: Exception) {}
+                    val dx=event.rawX-sx; val dy=event.rawY-sy
+                    if (kotlin.math.abs(dx)>dp(3) || kotlin.math.abs(dy)>dp(3)) moved=true
+                    params.x=ox+dx.toInt(); params.y=oy+dy.toInt()
+                    try { wm.updateViewLayout(target,params) } catch (_: Exception) {}
                     true
                 }
-                else -> false
+                MotionEvent.ACTION_UP -> { if (!moved && handle===target) handle.performClick(); true }
+                else -> true
             }
         }
     }
