@@ -53,7 +53,7 @@ class OverlayService : Service() {
     private val widgets = linkedMapOf<Int, Widget>()
     private var orientationListener: OrientationEventListener? = null
 
-    private val orange = 0xFFFF8000.toInt()
+    private val blue = 0xFF2D7DEB.toInt()
     private val panelColor = 0xFF202020.toInt()
     private val cardColor = 0xFF2B2B2B.toInt()
     private val palette = intArrayOf(
@@ -128,7 +128,7 @@ class OverlayService : Service() {
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
-            background = rounded(orange, 0, 25)
+            background = rounded(blue, 0, 25)
             elevation = dp(5).toFloat()
         }
         bubble = view
@@ -204,7 +204,7 @@ class OverlayService : Service() {
             textSize = 34f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            background = rounded(orange, 0, 50)
+            background = rounded(blue, 0, 50)
             elevation = dp(4).toFloat()
             setOnClickListener { showWidgetPicker() }
         }, LinearLayout.LayoutParams(dp(54), dp(54)))
@@ -259,13 +259,17 @@ class OverlayService : Service() {
         row.addView(tile("🌐", "Web-source", 0xFF438CC6.toInt()) {
             closePicker(); showEditorPanel(); showWebForm(null)
         }, weight())
-        row.addView(tile("T", "Text", orange) {
+        row.addView(tile("T", "Text", blue) {
             closePicker(); showEditorPanel(); showTextForm(null)
         }, weight())
         row.addView(tile("✎", "Edit text", 0xFFC66A91.toInt()) {
             closePicker(); showEditorPanel()
             val existing = lastTextId?.let { widgets[it] } ?: widgets.values.lastOrNull { !it.web }
-            showTextForm(existing)
+            if (existing == null) {
+                Toast.makeText(this@OverlayService, "Belum ada Text. Tambahkan Text terlebih dahulu.", Toast.LENGTH_SHORT).show()
+            } else {
+                showTextForm(existing)
+            }
         }, weight())
         sheet.addView(row, LinearLayout.LayoutParams(-1, dp(112)))
         widgetPicker = sheet
@@ -445,7 +449,7 @@ class OverlayService : Service() {
         item.header.visibility = if (editMode) View.VISIBLE else View.GONE
         item.resize.visibility = if (editMode) View.VISIBLE else View.GONE
         item.root.foreground = if (editMode) GradientDrawable().apply {
-            setColor(Color.TRANSPARENT); setStroke(dp(1), orange)
+            setColor(Color.TRANSPARENT); setStroke(dp(1), blue)
         } else null
         var flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -458,6 +462,7 @@ class OverlayService : Service() {
     private fun refreshWidgets() = widgets.values.forEach { applyMode(it) }
 
     private fun showTextForm(existing: Widget?) {
+        val created = existing == null
         val item = existing ?: createWidget(false)
         lastTextId = item.id
         val panel = formPanel(if (existing == null) "Add text" else "Edit text")
@@ -503,7 +508,9 @@ class OverlayService : Service() {
             }, LinearLayout.LayoutParams(0, dp(46), 1f))
         }
         panel.addView(colors)
-        showModal(panel, input) {
+        showModal(panel, input, onCancel = {
+            if (created) removeWidget(item.id)
+        }) {
             item.text = input.text.toString()
             item.textView?.apply {
                 text = item.text
@@ -517,6 +524,7 @@ class OverlayService : Service() {
     }
 
     private fun showWebForm(existing: Widget?) {
+        val created = existing == null
         val item = existing ?: createWidget(true)
         val panel = formPanel(if (existing == null) "Add Web-source" else "Web-source settings")
         val url = EditText(this).apply {
@@ -556,7 +564,9 @@ class OverlayService : Service() {
             override fun onStartTrackingTouch(s: SeekBar?) {}
             override fun onStopTrackingTouch(s: SeekBar?) {}
         })
-        showModal(panel, url) {
+        showModal(panel, url, onCancel = {
+            if (created) removeWidget(item.id)
+        }) {
             item.url = url.text.toString().trim().let {
                 if (it.isBlank() || it.startsWith("http://") || it.startsWith("https://")) it else "https://$it"
             }
@@ -608,11 +618,11 @@ class OverlayService : Service() {
     private fun seek(progressValue: Int, maxValue: Int) = SeekBar(this).apply {
         max = maxValue
         progress = progressValue.coerceIn(0, maxValue)
-        progressTintList = android.content.res.ColorStateList.valueOf(orange)
-        thumbTintList = android.content.res.ColorStateList.valueOf(orange)
+        progressTintList = android.content.res.ColorStateList.valueOf(blue)
+        thumbTintList = android.content.res.ColorStateList.valueOf(blue)
     }
 
-    private fun showModal(panel: LinearLayout, input: EditText, save: () -> Unit) {
+    private fun showModal(panel: LinearLayout, input: EditText, onCancel: () -> Unit = {}, save: () -> Unit) {
         closeModal()
         val overlay = FrameLayout(this).apply {
             setBackgroundColor(0x99000000.toInt())
@@ -629,12 +639,12 @@ class OverlayService : Service() {
         buttons.addView(TextView(this).apply {
             text = "CANCEL"; textSize = 12f; gravity = Gravity.CENTER
             setTextColor(Color.WHITE); setPadding(dp(14), dp(12), dp(14), dp(12))
-            setOnClickListener { closeModal() }
+            setOnClickListener { onCancel(); closeModal() }
         })
         buttons.addView(TextView(this).apply {
             text = "SAVE"; textSize = 12f; typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER; setTextColor(Color.WHITE)
-            background = rounded(orange, 0, 9)
+            background = rounded(blue, 0, 9)
             setPadding(dp(18), dp(12), dp(18), dp(12))
             setOnClickListener { save(); closeModal() }
         })
