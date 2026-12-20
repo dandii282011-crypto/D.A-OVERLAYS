@@ -27,7 +27,10 @@ class OverlayService : Service() {
     private var savedText = "WELCOME!"
     private var savedSize = 24
     private var savedColor = Color.WHITE
-    private var savedUrl = ""\n    private var webWidth = 392\n    private var webHeight = 294\n    private var webOpacity = 1f
+    private var savedUrl = ""
+    private var webWidth = 392
+    private var webHeight = 294
+    private var webOpacity = 1f
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -37,7 +40,10 @@ class OverlayService : Service() {
         val size = intent?.getIntExtra("size", 24) ?: 24
         val color = intent?.getIntExtra("color", Color.WHITE) ?: Color.WHITE
         val url = intent?.getStringExtra("url")?.trim().orEmpty()
-        savedText = text; savedSize = size; savedColor = color; savedUrl = normalizeUrl(url)\n        webWidth = (intent?.getIntExtra("web_width", 392) ?: 392).coerceIn(160, 1200)\n        webHeight = (intent?.getIntExtra("web_height", 294) ?: 294).coerceIn(120, 1000)\n        webOpacity = (intent?.getFloatExtra("web_opacity", 1f) ?: 1f).coerceIn(0.1f, 1f)
+        savedText = text; savedSize = size; savedColor = color; savedUrl = normalizeUrl(url)
+        webWidth = (intent?.getIntExtra("web_width", 392) ?: 392).coerceIn(160, 1200)
+        webHeight = (intent?.getIntExtra("web_height", 294) ?: 294).coerceIn(120, 1000)
+        webOpacity = (intent?.getFloatExtra("web_opacity", 1f) ?: 1f).coerceIn(0.1f, 1f)
         showOrUpdate(savedText, savedSize, savedColor, savedUrl)
         return START_STICKY
     }
@@ -156,7 +162,8 @@ class OverlayService : Service() {
         if (bubble != null) return
         val b = TextView(this).apply {
             text = "D.A"
-            textSize = 15f\n            typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+            textSize = 15f
+            typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setBackgroundColor(0xFF7057E8.toInt())
