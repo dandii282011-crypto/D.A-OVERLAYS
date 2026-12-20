@@ -500,11 +500,11 @@ class OverlayService : Service() {
         var flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        // Mode biasa: seluruh area widget tembus sentuhan agar game/aplikasi di
-        // belakangnya tetap bisa diketuk dan digeser.
-        // Mode Editor: widget menerima sentuhan untuk drag, resize, dan kontrol.
-        // WebSource dibuka/diklik saat Mode Editor aktif.
-        if (!editMode) {
+        // Web-source tetap menerima sentuhan pada mode biasa agar tombol/alert
+        // di halaman browser dapat digunakan. Text overlay dibuat tembus sentuhan
+        // supaya tidak menghalangi kontrol game. Saat mode Editor semua widget
+        // menerima sentuhan untuk drag, resize, dan pengaturan.
+        if (!editMode && !item.web) {
             flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         }
         item.lp.flags = flags
