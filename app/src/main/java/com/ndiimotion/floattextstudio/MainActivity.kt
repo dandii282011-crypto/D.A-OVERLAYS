@@ -3,30 +3,128 @@ package com.ndiimotion.floattextstudio
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.graphics.Color
+import android.view.Gravity
 import android.widget.*
 
 class MainActivity : Activity() {
+    private lateinit var message: EditText
     private lateinit var url: EditText
+    private lateinit var size: SeekBar
+    private lateinit var sizeLabel: TextView
+    private lateinit var color: Spinner
+    private val colorValues = intArrayOf(Color.WHITE, Color.YELLOW, Color.CYAN, 0xFFFF66CC.toInt(), 0xFF7CFF6B.toInt(), Color.RED)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 32, 24, 24); setBackgroundColor(0xFFF7F7FB.toInt()) }
-        root.addView(TextView(this).apply { text = "FloatText Studio"; textSize = 27f; setTextColor(0xFF17152A.toInt()); setPadding(0,0,0,10) })
-        root.addView(TextView(this).apply { text = "WebSource Overlay • tampilkan alert Sociabuzz di atas game"; textSize = 14f; setTextColor(0xFF625F70.toInt()) })
-        url = EditText(this).apply { hint = "Tempel URL WebSource / alert widget"; setSingleLine(true); textSize = 14f }
-        root.addView(url, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 24 })
-        val launch = Button(this).apply { text = "TAMPILKAN WEBSOURCE DI LAYAR"; setOnClickListener { startOverlay() } }
-        root.addView(launch, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 14 })
-        root.addView(TextView(this).apply { text = "Cara pakai:\\n1. Salin URL browser source/widget dari dashboard Sociabuzz.\\n2. Tempel URL di atas.\\n3. Izinkan tampil di atas aplikasi lain.\\n4. Tekan tombol tampilkan, lalu buka game.\\n\\nWebView dibuat 100% opacity dan latarnya transparan. Transparansi isi widget tetap mengikuti dukungan situs penyedia."; textSize = 13f; setTextColor(0xFF514E60.toInt()); setPadding(0,24,0,0) })
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(24), dp(20), dp(24))
+            setBackgroundColor(Color.rgb(14, 16, 28))
+        }
+        root.addView(TextView(this).apply {
+            text = "D.A OVERLAYS"
+            textSize = 27f
+            setTextColor(Color.WHITE)
+        })
+        root.addView(TextView(this).apply {
+            text = "Floating Text • WebSource • Gaming Overlay"
+            textSize = 13f
+            setTextColor(0xFFB9BED2.toInt())
+        })
+        root.addView(label("TEKS MELAYANG"))
+        message = EditText(this).apply {
+            hint = "Tulis teks yang ingin ditampilkan"
+            setText("WELCOME TO MY LIVE!")
+            setTextColor(Color.WHITE)
+            setHintTextColor(0xFF9299B0.toInt())
+            setSingleLine(false)
+            minLines = 2
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundColor(0xFF24283B.toInt())
+        }
+        root.addView(message, matchWrap().apply { topMargin = dp(8) })
+
+        root.addView(label("UKURAN TEKS"))
+        sizeLabel = TextView(this).apply { setTextColor(Color.WHITE); text = "24 sp" }
+        root.addView(sizeLabel)
+        size = SeekBar(this).apply {
+            max = 52
+            progress = 16
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    sizeLabel.text = "${progress + 8} sp"
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        root.addView(size)
+
+        root.addView(label("WARNA TEKS"))
+        color = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Putih", "Kuning", "Cyan", "Pink", "Hijau neon", "Merah"))
+        }
+        root.addView(color)
+
+        root.addView(label("WEBSOURCE / SOCIABUZZ (OPSIONAL)"))
+        url = EditText(this).apply {
+            hint = "Tempel URL browser source / alert widget"
+            setTextColor(Color.WHITE)
+            setHintTextColor(0xFF9299B0.toInt())
+            setSingleLine(true)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundColor(0xFF24283B.toInt())
+        }
+        root.addView(url, matchWrap().apply { topMargin = dp(8) })
+
+        val launch = Button(this).apply {
+            text = "TAMPILKAN OVERLAY"
+            setOnClickListener { launchOverlay() }
+        }
+        root.addView(launch, matchWrap().apply { topMargin = dp(18) })
+        val stop = Button(this).apply {
+            text = "MATIKAN OVERLAY"
+            setOnClickListener { stopService(Intent(this@MainActivity, OverlayService::class.java)) }
+        }
+        root.addView(stop, matchWrap())
+
+        root.addView(TextView(this).apply {
+            text = "Cara pakai: atur teks, ukuran, dan warna. Isi URL jika ingin menampilkan alert. Tekan Tampilkan Overlay, izinkan akses tampil di atas aplikasi lain, lalu buka game. Gunakan tombol MINIMIZE untuk menyisakan bubble. Ketuk bubble untuk membuka panel lagi."
+            textSize = 12f
+            setTextColor(0xFFB9BED2.toInt())
+            setPadding(0, dp(18), 0, 0)
+        })
         setContentView(ScrollView(this).apply { addView(root) })
     }
-    private fun startOverlay() {
-        var link = url.text.toString().trim()
-        if (link.isBlank()) { Toast.makeText(this, "Masukkan URL WebSource dulu", Toast.LENGTH_SHORT).show(); return }
-        if (!link.startsWith("http://") && !link.startsWith("https://")) link = "https://$link"
-        if (!Settings.canDrawOverlays(this)) { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))); Toast.makeText(this, "Aktifkan izin tampil di atas aplikasi lain, lalu tekan tombol lagi", Toast.LENGTH_LONG).show(); return }
-        startService(Intent(this, OverlayService::class.java).putExtra("url", link))
-        Toast.makeText(this, "WebSource ditampilkan. Kamu bisa kembali ke game.", Toast.LENGTH_LONG).show()
+
+    private fun launchOverlay() {
+        if (!Settings.canDrawOverlays(this)) {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            Toast.makeText(this, "Aktifkan izin tampil di atas aplikasi lain, lalu tekan Tampilkan Overlay lagi.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val link = url.text.toString().trim()
+        val intent = Intent(this, OverlayService::class.java).apply {
+            putExtra("text", message.text.toString())
+            putExtra("size", size.progress + 8)
+            putExtra("color", colorValues[color.selectedItemPosition])
+            putExtra("url", link)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+        Toast.makeText(this, "Overlay diaktifkan.", Toast.LENGTH_SHORT).show()
     }
+
+    private fun label(value: String) = TextView(this).apply {
+        text = value
+        textSize = 11f
+        setTextColor(0xFF9FA8C7.toInt())
+        setPadding(0, dp(18), 0, dp(3))
+    }
+    private fun matchWrap() = LinearLayout.LayoutParams(-1, -2)
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 }
