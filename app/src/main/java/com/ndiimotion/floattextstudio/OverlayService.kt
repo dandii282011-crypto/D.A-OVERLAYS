@@ -1,426 +1,761 @@
 package com.ndiimotion.floattextstudio
 
-import android.app.Service
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.Service
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.text.InputType
-import android.view.*
-import android.view.inputmethod.InputMethodManager
-import android.view.ScaleGestureDetector
+import android.util.DisplayMetrics
+import android.view.Gravity
+import android.view.MotionEvent
 import android.view.OrientationEventListener
+import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.*
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import kotlin.math.abs
+import kotlin.math.max
 
 class OverlayService : Service() {
+    companion object {
+        const val ACTION_START = "com.ndiimotion.floattextstudio.START"
+        const val ACTION_STOP = "com.ndiimotion.floattextstudio.STOP"
+    }
+
     private lateinit var wm: WindowManager
-    private var toolbar: View? = null
+    private val handler = Handler(Looper.getMainLooper())
     private var bubble: TextView? = null
-    private var floatingText: TextView? = null
-    private var editor: View? = null
-    private val webFrames = linkedMapOf<Int, View>()
-    private val webViews = linkedMapOf<Int, WebView>()
-    private var nextWebId = 1
-    private var textValue = "WELCOME TO MY LIVE!"
-    private var textSizeSp = 32f
-    private var textColor = Color.WHITE
-    private var textVisible = true
+    private var editorPanel: View? = null
+    private var widgetPicker: View? = null
+    private var modal: View? = null
+    private var editMode = false
+    private var nextId = 1
+    private var lastTextId: Int? = null
+    private val widgets = linkedMapOf<Int, Widget>()
     private var orientationListener: OrientationEventListener? = null
+
+    private val orange = 0xFFFF8000.toInt()
+    private val panelColor = 0xFF202020.toInt()
+    private val cardColor = 0xFF2B2B2B.toInt()
+    private val palette = intArrayOf(
+        Color.WHITE, Color.YELLOW, Color.CYAN, 0xFFFF66CC.toInt(),
+        0xFF7CFF6B.toInt(), Color.RED, 0xFFFFA500.toInt()
+    )
+
+    private data class Widget(
+        val id: Int,
+        val web: Boolean,
+        val root: FrameLayout,
+        val lp: WindowManager.LayoutParams,
+        val header: LinearLayout,
+        val resize: TextView,
+        var webView: WebView? = null,
+        var textView: TextView? = null,
+        var text: String = "",
+        var url: String = "",
+        var size: Float = 34f,
+        var color: Int = Color.WHITE,
+        var opacity: Int = 100
+    )
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopOverlay()
+            return START_NOT_STICKY
+        }
         startForegroundCompat()
-        textValue = intent?.getStringExtra("text") ?: textValue
-        textSizeSp = (intent?.getIntExtra("size", 32) ?: 32).toFloat()
-        textColor = intent?.getIntExtra("color", Color.WHITE) ?: Color.WHITE
         if (!::wm.isInitialized) wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        if (bubble == null) createBubble()
         if (orientationListener == null) {
             orientationListener = object : OrientationEventListener(this) {
-                override fun onOrientationChanged(orientation: Int) { clampAllWindows() }
+                override fun onOrientationChanged(orientation: Int) {
+                    handler.removeCallbacksAndMessages(null)
+                    handler.postDelayed({ clampAll() }, 250)
+                }
             }.also { if (it.canDetectOrientation()) it.enable() }
-        }
-        if (toolbar == null) createToolbar()
-        if (floatingText == null) createFloatingText() else updateFloatingText()
-        val urls = intent?.getStringArrayListExtra("web_urls")
-        if (urls != null) {
-            clearWebSources()
-            urls.filter { it.isNotBlank() }.forEach { addWebSource(it) }
         }
         return START_STICKY
     }
 
     private fun startForegroundCompat() {
-        val id = "da_overlay"
-        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(id, "D.A Overlays", NotificationManager.IMPORTANCE_LOW))
-        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, id) else Notification.Builder(this)
+        val channel = "da_overlay_channel"
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(NotificationChannel(channel, "D.A Overlays", NotificationManager.IMPORTANCE_LOW))
+        }
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, channel) else Notification.Builder(this)
         startForeground(77, builder.setContentTitle("D.A OVERLAYS aktif")
-            .setContentText("Floating Text & Multi WebSource berjalan")
+            .setContentText("WebSource dan Text overlay siap digunakan")
             .setSmallIcon(android.R.drawable.ic_menu_view).setOngoing(true).build())
     }
 
-    private fun lp(w: Int, h: Int, focus: Boolean = false) = WindowManager.LayoutParams(
-        w, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-        (if (focus) 0 else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-        PixelFormat.TRANSLUCENT
-    ).apply { gravity = Gravity.TOP or Gravity.START }
-
-    private fun createToolbar() {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(7), dp(4), dp(7), dp(4))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xF01B1B2B.toInt()); cornerRadius = dp(24).toFloat()
-                setStroke(dp(1), 0xFF8B5CF6.toInt())
-            }
+    private fun lp(width: Int, height: Int, focusable: Boolean = false) =
+        WindowManager.LayoutParams(width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                (if (focusable) 0 else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE),
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
-        val brand = TextView(this).apply {
-            text = "D.A"; textSize = 15f; typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(0xFFC9B8FF.toInt()); gravity = Gravity.CENTER; setPadding(dp(7), 0, dp(7), 0)
-        }
-        row.addView(brand)
-        button(row, "TEXT") { openTextEditor() }
-        button(row, "WEB +") { openWebEditor() }
-        button(row, "HIDE") { textVisible = !textVisible; floatingText?.visibility = if (textVisible) View.VISIBLE else View.GONE }
-        button(row, "−") { minimizeToolbar() }
-        button(row, "×") { stopOverlay() }
-        toolbar = row
-        val p = lp(-2, dp(48)).apply { x = dp(10); y = dp(70) }
-        wm.addView(row, p)
-        drag(brand, row, p)
-        createBubble()
-    }
 
-    private fun button(row: LinearLayout, title: String, action: () -> Unit) {
-        row.addView(TextView(this).apply {
-            text = title; textSize = 10f; typeface = android.graphics.Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER; setTextColor(Color.WHITE); setPadding(dp(8), dp(10), dp(8), dp(10))
-            setOnClickListener { action() }
-        })
-    }
-
-    private fun createFloatingText() {
-        val tv = TextView(this).apply {
-            text = textValue; textSize = textSizeSp; setTextColor(textColor)
-            gravity = Gravity.CENTER; setPadding(dp(3), dp(2), dp(3), dp(2))
-            // Teks tanpa panel: background benar-benar transparan.
-            background = null
-            setShadowLayer(4f, 1f, 1f, Color.BLACK)
+    private fun createBubble() {
+        val view = TextView(this).apply {
+            text = "D.A"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            background = rounded(orange, 0, 25)
+            elevation = dp(5).toFloat()
         }
-        floatingText = tv
-        val p = lp(-2, -2).apply { x = dp(10); y = dp(180) }
-        wm.addView(tv, p)
-        val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScale(detector: ScaleGestureDetector): Boolean {
-                textSizeSp = (textSizeSp * detector.scaleFactor).coerceIn(10f, 120f)
-                tv.textSize = textSizeSp
-                return true
-            }
-        })
-        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
-        tv.setOnTouchListener { v, event ->
-            scaleDetector.onTouchEvent(event)
+        bubble = view
+        val params = lp(dp(54), dp(54)).apply { x = dp(12); y = dp(230) }
+        wm.addView(view, params)
+        var sx = 0f; var sy = 0f; var ox = 0; var oy = 0; var moved = false
+        view.setOnTouchListener { _, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { downX=event.rawX; downY=event.rawY; startX=p.x; startY=p.y; moved=false; true }
+                MotionEvent.ACTION_DOWN -> {
+                    sx = event.rawX; sy = event.rawY; ox = params.x; oy = params.y; moved = false; true
+                }
                 MotionEvent.ACTION_MOVE -> {
-                    if (!scaleDetector.isInProgress) {
-                        val dx=event.rawX-downX; val dy=event.rawY-downY
-                        if (kotlin.math.abs(dx)>dp(3) || kotlin.math.abs(dy)>dp(3)) moved=true
-                        p.x=startX+dx.toInt(); p.y=startY+dy.toInt()
-                        clampParams(p); try { wm.updateViewLayout(v,p) } catch (_: Exception) {}
-                    }
+                    val dx = event.rawX - sx; val dy = event.rawY - sy
+                    if (abs(dx) > dp(4) || abs(dy) > dp(4)) moved = true
+                    params.x = ox + dx.toInt(); params.y = oy + dy.toInt()
+                    clamp(params)
+                    try { wm.updateViewLayout(view, params) } catch (_: Exception) {}
                     true
                 }
-                MotionEvent.ACTION_UP -> { if (!moved && !scaleDetector.isInProgress) openTextEditor(); true }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) toggleEditor()
+                    true
+                }
                 else -> true
             }
         }
     }
 
-    private fun updateFloatingText() {
-        floatingText?.apply {
-            text = textValue; textSize = textSizeSp; setTextColor(textColor)
-            background = null; visibility = if (textVisible) View.VISIBLE else View.GONE
+    private fun toggleEditor() {
+        if (editorPanel != null || widgetPicker != null) {
+            remove(editorPanel); editorPanel = null
+            remove(widgetPicker); widgetPicker = null
+            editMode = false
+            refreshWidgets()
+        } else {
+            editMode = true
+            refreshWidgets()
+            showEditorPanel()
         }
     }
 
-    private fun createBubble() {
-        val b = TextView(this).apply {
-            text = "D.A"; textSize = 13f; typeface = android.graphics.Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER; setTextColor(Color.WHITE)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xFF7955E8.toInt()); cornerRadius = dp(18).toFloat()
+    private fun showEditorPanel() {
+        remove(widgetPicker); widgetPicker = null
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(7), dp(14), dp(8))
+            background = rounded(0xF21D1D1D.toInt(), 0, 20)
+            elevation = dp(8).toFloat()
+        }
+        panel.addView(TextView(this).apply {
+            text = "━"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(0xFF777777.toInt())
+        }, LinearLayout.LayoutParams(-1, dp(18)))
+        val tabs = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        tabs.addView(tab("Editor", true) { editMode = true; refreshWidgets() }, weight())
+        tabs.addView(tab("Stream", false) {
+            Toast.makeText(this@OverlayService, "Mode Stream", Toast.LENGTH_SHORT).show()
+        }, weight())
+        tabs.addView(tab("Activity", false) {
+            Toast.makeText(this@OverlayService, "Activity belum tersedia", Toast.LENGTH_SHORT).show()
+        }, weight())
+        panel.addView(tabs, LinearLayout.LayoutParams(-1, dp(35)))
+
+        val actions = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        actions.addView(panelAction("Remove all", "▣") { removeAllWidgets() }, weight())
+        actions.addView(View(this), LinearLayout.LayoutParams(0, dp(48), 1f))
+        actions.addView(TextView(this).apply {
+            text = "+"
+            textSize = 34f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = rounded(orange, 0, 50)
+            elevation = dp(4).toFloat()
+            setOnClickListener { showWidgetPicker() }
+        }, LinearLayout.LayoutParams(dp(54), dp(54)))
+        actions.addView(View(this), LinearLayout.LayoutParams(0, dp(48), 1f))
+        actions.addView(panelAction("Layers", "◆") {
+            Toast.makeText(this@OverlayService, "${widgets.size} widget aktif", Toast.LENGTH_SHORT).show()
+        }, weight())
+        panel.addView(actions, LinearLayout.LayoutParams(-1, dp(58)))
+
+        editorPanel = panel
+        val params = lp(-1, dp(122)).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = 0
+        }
+        wm.addView(panel, params)
+    }
+
+    private fun showWidgetPicker() {
+        remove(editorPanel); editorPanel = null
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(9), dp(18), dp(20))
+            background = rounded(0xFF202020.toInt(), 0, 22)
+            elevation = dp(10).toFloat()
+        }
+        sheet.addView(TextView(this).apply {
+            text = "━"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(0xFF777777.toInt())
+        }, LinearLayout.LayoutParams(-1, dp(20)))
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(TextView(this).apply {
+            text = "Add widget"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        top.addView(TextView(this).apply {
+            text = "×"; textSize = 26f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            setOnClickListener { closePicker() }
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        sheet.addView(top)
+        sheet.addView(TextView(this).apply {
+            text = "Create widget"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xFF9E9E9E.toInt())
+            setPadding(0, dp(14), 0, dp(8))
+        })
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        row.addView(tile("🌐", "Web-source", 0xFF438CC6.toInt()) {
+            closePicker(); showEditorPanel(); showWebForm(null)
+        }, weight())
+        row.addView(tile("T", "Text", orange) {
+            closePicker(); showEditorPanel(); showTextForm(null)
+        }, weight())
+        row.addView(tile("✎", "Edit text", 0xFFC66A91.toInt()) {
+            closePicker(); showEditorPanel()
+            val existing = lastTextId?.let { widgets[it] } ?: widgets.values.lastOrNull { !it.web }
+            showTextForm(existing)
+        }, weight())
+        sheet.addView(row, LinearLayout.LayoutParams(-1, dp(112)))
+        widgetPicker = sheet
+        val params = lp(-1, dp(270)).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = 0
+        }
+        wm.addView(sheet, params)
+    }
+
+    private fun closePicker() {
+        remove(widgetPicker)
+        widgetPicker = null
+    }
+
+    private fun tile(icon: String, name: String, color: Int, action: () -> Unit): View {
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setOnClickListener { action() }
+        }
+        tile.addView(TextView(this).apply {
+            text = icon; textSize = 25f; gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = rounded(color, 0, 18)
+        }, LinearLayout.LayoutParams(dp(54), dp(54)))
+        tile.addView(TextView(this).apply {
+            text = name; textSize = 12f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); setPadding(0, dp(8), 0, 0)
+        }, LinearLayout.LayoutParams(-1, -2))
+        return tile
+    }
+
+    private fun tab(name: String, selected: Boolean, action: () -> Unit) = TextView(this).apply {
+        text = name
+        gravity = Gravity.CENTER
+        textSize = 13f
+        setTextColor(if (selected) Color.BLACK else 0xFFBDBDBD.toInt())
+        background = if (selected) rounded(Color.WHITE, 0, 30) else null
+        setOnClickListener { action() }
+    }
+
+    private fun panelAction(name: String, icon: String, action: () -> Unit) =
+        LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            setOnClickListener { action() }
+            addView(TextView(this@OverlayService).apply {
+                text = icon; textSize = 16f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            })
+            addView(TextView(this@OverlayService).apply {
+                text = name; textSize = 12f; setTextColor(Color.WHITE); setPadding(dp(5), 0, 0, 0)
+            })
+        }
+
+    private fun createWidget(web: Boolean): Widget {
+        val id = nextId++
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.TRANSPARENT) }
+        val content: View = if (web) {
+            WebView(this).apply {
+                setBackgroundColor(Color.TRANSPARENT)
+                isClickable = true
+                isFocusable = true
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.loadsImagesAutomatically = true
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                settings.mediaPlaybackRequiresUserGesture = false
+                webViewClient = WebViewClient()
+                webChromeClient = WebChromeClient()
+                setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            }
+        } else {
+            TextView(this).apply {
+                text = "Tulis teks di sini"
+                textSize = 34f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                includeFontPadding = false
+                setPadding(dp(5), dp(6), dp(5), dp(6))
+                paintFlags = paintFlags or Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG
+                setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                background = null
             }
         }
-        bubble = b
-        val p = lp(dp(48), dp(48)).apply { x = dp(10); y = dp(430) }
-        wm.addView(b, p); drag(b, b, p)
-        b.setOnClickListener { showToolbar() }
-    }
+        root.addView(content, FrameLayout.LayoutParams(-1, -1))
 
-    private fun minimizeToolbar() {
-        toolbar?.let { try { wm.removeView(it) } catch (_: Exception) {} }
-        toolbar = null
-    }
-    private fun showToolbar() { if (toolbar == null) createToolbar() }
-
-    private fun editorBox(title: String): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL; setPadding(dp(13), dp(11), dp(13), dp(10))
-        background = android.graphics.drawable.GradientDrawable().apply {
-            setColor(0xF5222435.toInt()); cornerRadius = dp(15).toFloat()
-            setStroke(dp(1), 0xFF8B5CF6.toInt())
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(5), 0, dp(4), 0)
+            background = rounded(0xCC252525.toInt(), 0, 5)
+            visibility = View.GONE
         }
-        addView(TextView(this@OverlayService).apply {
-            text = title; textSize = 14f; setTextColor(Color.WHITE)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-        })
+        header.addView(TextView(this).apply {
+            text = if (web) "Web-source $id" else "Text $id"
+            textSize = 10f; setTextColor(Color.WHITE); setPadding(dp(5), 0, dp(5), 0)
+        }, LinearLayout.LayoutParams(0, -1, 1f))
+        header.addView(control("⚙") { editWidget(id) }, LinearLayout.LayoutParams(dp(34), dp(30)))
+        header.addView(control("×") { removeWidget(id) }, LinearLayout.LayoutParams(dp(30), dp(30)))
+        root.addView(header, FrameLayout.LayoutParams(-1, dp(31), Gravity.TOP))
+
+        val resize = TextView(this).apply {
+            text = "↘"; textSize = 19f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); background = rounded(0xCC252525.toInt(), 0, 6)
+            visibility = View.GONE
+        }
+        root.addView(resize, FrameLayout.LayoutParams(dp(34), dp(31), Gravity.BOTTOM or Gravity.RIGHT))
+
+        val width = if (web) (screenWidth() * .78f).toInt().coerceAtLeast(dp(180)) else dp(285)
+        val height = if (web) (screenHeight() * .25f).toInt().coerceAtLeast(dp(145)) else dp(76)
+        val params = lp(width, height).apply {
+            x = dp(24 + ((id - 1) % 3) * 18)
+            y = dp(150 + ((id - 1) % 4) * 24)
+        }
+        val item = Widget(id, web, root, params, header, resize)
+        if (web) item.webView = content as WebView else item.textView = content as TextView
+        widgets[id] = item
+        wm.addView(root, params)
+        applyMode(item)
+        header.setOnTouchListener(dragListener(item))
+        resize.setOnTouchListener(resizeListener(item))
+        return item
     }
 
-    private fun openTextEditor() {
-        closeEditor()
-        val box = editorBox("EDIT FLOATING TEXT")
+    private fun control(label: String, action: () -> Unit) = TextView(this).apply {
+        text = label; textSize = 17f; gravity = Gravity.CENTER
+        setTextColor(Color.WHITE); setOnClickListener { action() }
+    }
+
+    private fun dragListener(item: Widget) = View.OnTouchListener { _, event ->
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                item.lp.tag = floatArrayOf(event.rawX, event.rawY, item.lp.x.toFloat(), item.lp.y.toFloat())
+                true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val data = item.lp.tag as? FloatArray
+                if (data != null) {
+                    item.lp.x = data[2].toInt() + (event.rawX - data[0]).toInt()
+                    item.lp.y = data[3].toInt() + (event.rawY - data[1]).toInt()
+                    clamp(item.lp)
+                    try { wm.updateViewLayout(item.root, item.lp) } catch (_: Exception) {}
+                }
+                true
+            }
+            else -> true
+        }
+    }
+
+    private fun resizeListener(item: Widget) = View.OnTouchListener { _, event ->
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                item.lp.tag = floatArrayOf(event.rawX, event.rawY, item.lp.width.toFloat(), item.lp.height.toFloat())
+                true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val data = item.lp.tag as? FloatArray
+                if (data != null) {
+                    item.lp.width = (data[2] + event.rawX - data[0]).toInt().coerceIn(dp(120), screenWidth())
+                    item.lp.height = (data[3] + event.rawY - data[1]).toInt().coerceIn(dp(55), screenHeight())
+                    clamp(item.lp)
+                    try { wm.updateViewLayout(item.root, item.lp) } catch (_: Exception) {}
+                }
+                true
+            }
+            else -> true
+        }
+    }
+
+    private fun applyMode(item: Widget) {
+        item.header.visibility = if (editMode) View.VISIBLE else View.GONE
+        item.resize.visibility = if (editMode) View.VISIBLE else View.GONE
+        item.root.foreground = if (editMode) GradientDrawable().apply {
+            setColor(Color.TRANSPARENT); setStroke(dp(1), orange)
+        } else null
+        var flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        if (!editMode && !item.web) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        item.lp.flags = flags
+        try { wm.updateViewLayout(item.root, item.lp) } catch (_: Exception) {}
+    }
+
+    private fun refreshWidgets() = widgets.values.forEach { applyMode(it) }
+
+    private fun showTextForm(existing: Widget?) {
+        val item = existing ?: createWidget(false)
+        lastTextId = item.id
+        val panel = formPanel(if (existing == null) "Add text" else "Edit text")
         val input = EditText(this).apply {
-            setText(textValue); hint = "Tulis teks..."
-            setTextColor(Color.WHITE); setHintTextColor(0xFFAAAAAA.toInt())
-            setPadding(dp(9), dp(7), dp(9), dp(7)); minLines = 2
-            setBackgroundColor(0xFF34364A.toInt())
+            setText(item.text.ifBlank { "Tulis teks di sini" })
+            hint = "Tulis teks overlay"
+            setTextColor(Color.WHITE); setHintTextColor(0xFF9E9E9E.toInt())
+            textSize = 16f; minLines = 2; maxLines = 5
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(cardColor, 0, 9)
         }
-        box.addView(input, LinearLayout.LayoutParams(-1, dp(82)).apply { topMargin = dp(9) })
-        val size = SeekBar(this).apply {
-            max = 68; progress = (textSizeSp.toInt() - 12).coerceIn(0, 68)
-        }
-        box.addView(TextView(this).apply { text = "Ukuran teks"; setTextColor(0xFFD5C9FF.toInt()) })
-        box.addView(size)
-        size.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar?, v: Int, u: Boolean) {
-                textSizeSp = (v + 12).toFloat(); floatingText?.textSize = textSizeSp
+        field(panel, "TEXT", input, dp(94))
+        val sizeLabel = caption("Font size: ${item.size.toInt()} sp")
+        panel.addView(sizeLabel)
+        val sizeBar = seek(item.size.toInt() - 12, 88)
+        panel.addView(sizeBar, LinearLayout.LayoutParams(-1, dp(42)))
+        sizeBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, value: Int, fromUser: Boolean) {
+                item.size = (value + 12).toFloat()
+                sizeLabel.text = "Font size: ${item.size.toInt()} sp"
+                item.textView?.textSize = item.size
             }
             override fun onStartTrackingTouch(s: SeekBar?) {}
             override fun onStopTrackingTouch(s: SeekBar?) {}
         })
-        val colors = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf(Color.WHITE, Color.YELLOW, Color.CYAN, 0xFFFF66CC.toInt(), 0xFF7CFF6B.toInt(), Color.RED).forEach { c ->
+        panel.addView(caption("TEXT COLOR"))
+        val colors = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        palette.forEach { color ->
             colors.addView(TextView(this).apply {
-                text = "●"; textSize = 24f; gravity = Gravity.CENTER; setTextColor(c)
-                setPadding(dp(7), 0, dp(7), 0)
-                setOnClickListener { textColor = c; floatingText?.setTextColor(c) }
-            })
-        }
-        box.addView(colors)
-        val actions = LinearLayout(this).apply { gravity = Gravity.END }
-        actions.addView(TextView(this).apply {
-            text = "TUTUP"; setTextColor(Color.WHITE); setPadding(dp(12), dp(13), dp(8), dp(7))
-            setOnClickListener { closeEditor() }
-        })
-        actions.addView(TextView(this).apply {
-            text = "SIMPAN"; setTextColor(0xFFCDBBFF.toInt()); setPadding(dp(12), dp(13), dp(8), dp(7))
-            setOnClickListener { textValue = input.text.toString(); textVisible = true; updateFloatingText(); closeEditor() }
-        })
-        box.addView(actions)
-        showEditor(box, input, 175)
-    }
-
-    private fun openWebEditor() {
-        closeEditor()
-        val box = editorBox("TAMBAH WEBSOURCE")
-        val input = EditText(this).apply {
-            hint = "Tempel URL browser-source baru"; setSingleLine(true)
-            inputType = InputType.TYPE_TEXT_VARIATION_URI
-            setTextColor(Color.WHITE); setHintTextColor(0xFFAAAAAA.toInt())
-            setPadding(dp(9), dp(7), dp(9), dp(7)); setBackgroundColor(0xFF34364A.toInt())
-        }
-        box.addView(input, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(9) })
-        box.addView(TextView(this).apply {
-            text = "${webFrames.size} WebSource sedang tampil. Setiap URL akan dibuat sebagai jendela terpisah."
-            textSize = 11f; setTextColor(0xFFB9BCE0.toInt()); setPadding(0, dp(8), 0, 0)
-        })
-        val actions = LinearLayout(this).apply { gravity = Gravity.END }
-        actions.addView(TextView(this).apply {
-            text = "TUTUP"; setTextColor(Color.WHITE); setPadding(dp(12), dp(13), dp(8), dp(7))
-            setOnClickListener { closeEditor() }
-        })
-        actions.addView(TextView(this).apply {
-            text = "TAMBAHKAN"; setTextColor(0xFFCDBBFF.toInt()); setPadding(dp(12), dp(13), dp(8), dp(7))
-            setOnClickListener {
-                val url = normalize(input.text.toString())
-                if (url.isNotBlank()) { addWebSource(url); closeEditor() }
-                else Toast.makeText(this@OverlayService, "Masukkan URL terlebih dahulu", Toast.LENGTH_SHORT).show()
-            }
-        })
-        box.addView(actions)
-        showEditor(box, input, 180)
-    }
-
-    private fun showEditor(box: View, input: EditText, y: Int) {
-        editor = box
-        val p = lp(dp(330), -2, true).apply {
-            x = dp(10); this.y = dp(y)
-            flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-        }
-        wm.addView(box, p)
-        input.requestFocus()
-        input.post { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(input, InputMethodManager.SHOW_IMPLICIT) }
-    }
-
-    private fun closeEditor() {
-        editor?.let {
-            try {
-                (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(it.windowToken, 0)
-                wm.removeView(it)
-            } catch (_: Exception) {}
-        }
-        editor = null
-    }
-
-    private fun addWebSource(raw: String) {
-        val url = normalize(raw)
-        if (url.isBlank()) return
-        val id = nextWebId++
-        val frame = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.TRANSPARENT)
-        }
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.TRANSPARENT)
-        }
-        val title = TextView(this).apply {
-            text = "WEB $id"; textSize = 10f; setTextColor(0xCCFFFFFF.toInt())
-            setPadding(dp(5), dp(3), dp(4), dp(3)); setBackgroundColor(0x55000000)
-        }
-        header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-        val close = TextView(this).apply {
-            text = "×"; textSize = 17f; setTextColor(Color.WHITE)
-            setPadding(dp(8), dp(1), dp(8), dp(1)); setBackgroundColor(0x55000000)
-            setOnClickListener { removeWebSource(id) }
-        }
-        header.addView(close)
-        val view = WebView(this).apply {
-            setBackgroundColor(Color.TRANSPARENT)
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.loadsImagesAutomatically = true
-            settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            webViewClient = WebViewClient()
-            webChromeClient = WebChromeClient()
-            loadUrl(url)
-        }
-        frame.addView(header, LinearLayout.LayoutParams(-1, dp(34)))
-        frame.addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
-        val resize = TextView(this).apply {
-            text = "⤢"; textSize = 17f; gravity = Gravity.CENTER
-            setTextColor(0xCCFFFFFF.toInt()); setBackgroundColor(0x55000000)
-            setPadding(dp(5), 0, dp(5), 0)
-        }
-        frame.addView(resize, LinearLayout.LayoutParams(dp(34), dp(27)).apply { gravity = Gravity.END })
-        val width = (resources.displayMetrics.widthPixels * 0.78f).toInt().coerceAtLeast(dp(180))
-        val height = (resources.displayMetrics.heightPixels * 0.32f).toInt().coerceAtLeast(dp(140))
-        val p = lp(width, height).apply {
-            x = dp(10 + ((id - 1) % 3) * 18)
-            y = dp(120 + ((id - 1) % 4) * 24)
-        }
-        clampParams(p)
-        wm.addView(frame, p)
-        webFrames[id] = frame
-        webViews[id] = view
-        drag(title, frame, p)
-        resize.setOnTouchListener(object : View.OnTouchListener {
-            var startX = 0f; var startY = 0f; var startW = 0; var startH = 0
-            override fun onTouch(v: View, e: MotionEvent): Boolean {
-                when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { startX=e.rawX; startY=e.rawY; startW=p.width; startH=p.height; return true }
-                    MotionEvent.ACTION_MOVE -> {
-                        p.width = (startW + e.rawX - startX).toInt().coerceIn(dp(150), resources.displayMetrics.widthPixels)
-                        p.height = (startH + e.rawY - startY).toInt().coerceIn(dp(110), resources.displayMetrics.heightPixels)
-                        clampParams(p)
-                        try { wm.updateViewLayout(frame, p) } catch (_: Exception) {}
-                        return true
+                text = if (item.color == color) "✓" else "●"
+                textSize = if (item.color == color) 15f else 22f
+                gravity = Gravity.CENTER; setTextColor(color)
+                setOnClickListener {
+                    item.color = color; item.textView?.setTextColor(color)
+                    for (i in 0 until colors.childCount) {
+                        val child = colors.getChildAt(i) as TextView
+                        val selected = palette[i] == color
+                        child.text = if (selected) "✓" else "●"
+                        child.textSize = if (selected) 15f else 22f
                     }
-                    MotionEvent.ACTION_UP -> return true
                 }
-                return true
+            }, LinearLayout.LayoutParams(0, dp(46), 1f))
+        }
+        panel.addView(colors)
+        showModal(panel, input) {
+            item.text = input.text.toString()
+            item.textView?.apply {
+                text = item.text
+                textSize = item.size
+                setTextColor(item.color)
+                paintFlags = paintFlags or Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG
             }
+            editMode = true
+            refreshWidgets()
+        }
+    }
+
+    private fun showWebForm(existing: Widget?) {
+        val item = existing ?: createWidget(true)
+        val panel = formPanel(if (existing == null) "Add Web-source" else "Web-source settings")
+        val url = EditText(this).apply {
+            setText(item.url)
+            hint = "Paste browser-source URL / Sociabuzz"
+            setTextColor(Color.WHITE); setHintTextColor(0xFF9E9E9E.toInt())
+            textSize = 14f; setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(cardColor, 0, 9)
+        }
+        field(panel, "ADDRESS URL", url, dp(50))
+        val dimensions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val widthInput = numberField(item.lp.width.toString())
+        val heightInput = numberField(item.lp.height.toString())
+        val w = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(caption("WIDTH (PX)")); addView(widthInput, LinearLayout.LayoutParams(-1, dp(48)))
+        }
+        val h = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(caption("HEIGHT (PX)")); addView(heightInput, LinearLayout.LayoutParams(-1, dp(48)))
+        }
+        dimensions.addView(w, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(10) })
+        dimensions.addView(h, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(dimensions)
+        val opacityLabel = caption("WIDGET TRANSPARENCY: ${item.opacity}%")
+        panel.addView(opacityLabel)
+        val opacityBar = seek(item.opacity, 100)
+        panel.addView(opacityBar, LinearLayout.LayoutParams(-1, dp(42)))
+        opacityBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, value: Int, fromUser: Boolean) {
+                item.opacity = value
+                opacityLabel.text = "WIDGET TRANSPARENCY: $value%"
+                item.webView?.alpha = value / 100f
+            }
+            override fun onStartTrackingTouch(s: SeekBar?) {}
+            override fun onStopTrackingTouch(s: SeekBar?) {}
+        })
+        showModal(panel, url) {
+            item.url = url.text.toString().trim().let {
+                if (it.isBlank() || it.startsWith("http://") || it.startsWith("https://")) it else "https://$it"
+            }
+            item.lp.width = (widthInput.text.toString().toIntOrNull() ?: item.lp.width).coerceIn(dp(150), screenWidth())
+            item.lp.height = (heightInput.text.toString().toIntOrNull() ?: item.lp.height).coerceIn(dp(110), screenHeight())
+            item.webView?.alpha = item.opacity / 100f
+            clamp(item.lp)
+            try { wm.updateViewLayout(item.root, item.lp) } catch (_: Exception) {}
+            if (item.url.isNotBlank()) item.webView?.loadUrl(item.url)
+            editMode = true
+            refreshWidgets()
+        }
+    }
+
+    private fun editWidget(id: Int) {
+        val item = widgets[id] ?: return
+        if (item.web) showWebForm(item) else showTextForm(item)
+    }
+
+    private fun formPanel(title: String) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(18), dp(16), dp(18), dp(14))
+        background = rounded(panelColor, 0, 14)
+        addView(TextView(this@OverlayService).apply {
+            text = title; textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE); setPadding(0, 0, 0, dp(12))
         })
     }
 
-    private fun removeWebSource(id: Int) {
-        webFrames.remove(id)?.let { try { wm.removeView(it) } catch (_: Exception) {} }
-        webViews.remove(id)?.let { it.stopLoading(); it.destroy() }
-    }
-    private fun clearWebSources() { webFrames.keys.toList().forEach { removeWebSource(it) } }
-
-    private fun normalize(value: String): String {
-        val v = value.trim()
-        return if (v.isBlank() || v.startsWith("https://") || v.startsWith("http://")) v else "https://$v"
+    private fun field(parent: LinearLayout, name: String, view: View, height: Int) {
+        parent.addView(caption(name))
+        parent.addView(view, LinearLayout.LayoutParams(-1, height).apply { bottomMargin = dp(10) })
     }
 
-    private fun drag(handle: View, target: View, params: WindowManager.LayoutParams) {
-        var sx = 0f; var sy = 0f; var ox = 0; var oy = 0; var moved = false
-        handle.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { sx=event.rawX; sy=event.rawY; ox=params.x; oy=params.y; moved=false; true }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx=event.rawX-sx; val dy=event.rawY-sy
-                    if (kotlin.math.abs(dx)>dp(3) || kotlin.math.abs(dy)>dp(3)) moved=true
-                    params.x=ox+dx.toInt(); params.y=oy+dy.toInt()
-                    clampParams(params)
-                    try { wm.updateViewLayout(target,params) } catch (_: Exception) {}
-                    true
-                }
-                MotionEvent.ACTION_UP -> { if (!moved && handle===target) handle.performClick(); true }
-                else -> true
-            }
+    private fun caption(value: String) = TextView(this).apply {
+        text = value; textSize = 11f
+        setTextColor(0xFF9E9E9E.toInt())
+        setPadding(0, dp(7), 0, dp(6))
+    }
+
+    private fun numberField(value: String) = EditText(this).apply {
+        setText(value); setTextColor(Color.WHITE); textSize = 14f
+        inputType = InputType.TYPE_CLASS_NUMBER
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+        background = rounded(cardColor, 0, 9)
+    }
+
+    private fun seek(progressValue: Int, maxValue: Int) = SeekBar(this).apply {
+        max = maxValue
+        progress = progressValue.coerceIn(0, maxValue)
+        progressTintList = android.content.res.ColorStateList.valueOf(orange)
+        thumbTintList = android.content.res.ColorStateList.valueOf(orange)
+    }
+
+    private fun showModal(panel: LinearLayout, input: EditText, save: () -> Unit) {
+        closeModal()
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(0x99000000.toInt())
+            isClickable = true
+        }
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            addView(panel)
+        }
+        val buttons = LinearLayout(this).apply {
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        buttons.addView(TextView(this).apply {
+            text = "CANCEL"; textSize = 12f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); setPadding(dp(14), dp(12), dp(14), dp(12))
+            setOnClickListener { closeModal() }
+        })
+        buttons.addView(TextView(this).apply {
+            text = "SAVE"; textSize = 12f; typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            background = rounded(orange, 0, 9)
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            setOnClickListener { save(); closeModal() }
+        })
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(panelColor, 0, 16)
+            addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(buttons, LinearLayout.LayoutParams(-1, dp(58)))
+        }
+        overlay.addView(content, FrameLayout.LayoutParams(-1, -1).apply {
+            setMargins(dp(12), dp(42), dp(12), dp(42))
+        })
+        modal = overlay
+        val params = lp(-1, -1, true).apply {
+            flags = flags or WindowManager.LayoutParams.FLAG_DIM_BEHIND
+            dimAmount = .35f
+        }
+        wm.addView(overlay, params)
+        input.requestFocus()
+        input.postDelayed({
+            try {
+                (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+                    .showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+            } catch (_: Exception) {}
+        }, 180)
+    }
+
+    private fun closeModal() {
+        modal?.let {
+            try {
+                (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+                    .hideSoftInputFromWindow(it.windowToken, 0)
+            } catch (_: Exception) {}
+            remove(it)
+        }
+        modal = null
+    }
+
+    private fun removeWidget(id: Int) {
+        val item = widgets.remove(id) ?: return
+        if (lastTextId == id) lastTextId = widgets.values.lastOrNull { !it.web }?.id
+        remove(item.root)
+        item.webView?.apply {
+            stopLoading()
+            loadUrl("about:blank")
+            removeAllViews()
+            destroy()
         }
     }
 
-    private fun clampParams(p: WindowManager.LayoutParams) {
-        val dm = resources.displayMetrics
-        val maxX = (dm.widthPixels - if (p.width > 0) p.width else dp(80)).coerceAtLeast(0)
-        val maxY = (dm.heightPixels - if (p.height > 0) p.height else dp(60)).coerceAtLeast(0)
-        p.x = p.x.coerceIn(0, maxX)
-        p.y = p.y.coerceIn(0, maxY)
+    private fun removeAllWidgets() {
+        closeModal()
+        widgets.keys.toList().forEach { removeWidget(it) }
+        Toast.makeText(this, "Semua widget dihapus", Toast.LENGTH_SHORT).show()
     }
 
-    private fun clampAllWindows() {
+    private fun remove(view: View?) {
+        if (view != null) try { wm.removeView(view) } catch (_: Exception) {}
+    }
+
+    private fun clampAll() {
         if (!::wm.isInitialized) return
-        val entries = mutableListOf<Pair<View, WindowManager.LayoutParams>>()
-        fun add(v: View?) {
-            if (v != null) {
-                val p = v.layoutParams as? WindowManager.LayoutParams
-                if (p != null) entries.add(v to p)
+        widgets.values.forEach {
+            clamp(it.lp)
+            try { wm.updateViewLayout(it.root, it.lp) } catch (_: Exception) {}
+        }
+        bubble?.let { view ->
+            val params = view.layoutParams as? WindowManager.LayoutParams
+            if (params != null) {
+                clamp(params)
+                try { wm.updateViewLayout(view, params) } catch (_: Exception) {}
             }
         }
-        add(toolbar); add(bubble); add(floatingText)
-        webFrames.values.forEach { add(it) }
-        entries.forEach { (v,p) ->
-            clampParams(p)
-            try { wm.updateViewLayout(v,p) } catch (_: Exception) {}
-        }
     }
+
+    private fun clamp(params: WindowManager.LayoutParams) {
+        params.x = params.x.coerceIn(0, max(0, screenWidth() - if (params.width > 0) params.width else dp(70)))
+        params.y = params.y.coerceIn(0, max(0, screenHeight() - if (params.height > 0) params.height else dp(70)))
+    }
+
+    private fun screenWidth(): Int {
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        wm.defaultDisplay.getRealMetrics(metrics)
+        return metrics.widthPixels
+    }
+
+    private fun screenHeight(): Int {
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        wm.defaultDisplay.getRealMetrics(metrics)
+        return metrics.heightPixels
+    }
+
+    private fun weight() = LinearLayout.LayoutParams(0, -1, 1f)
+
+    private fun rounded(color: Int, stroke: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+        if (stroke != 0) setStroke(dp(1), stroke)
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     private fun stopOverlay() {
-        closeEditor()
-        clearWebSources()
-        listOf(toolbar, bubble, floatingText).forEach { view ->
-            view?.let { try { wm.removeView(it) } catch (_: Exception) {} }
-        }
-        toolbar = null; bubble = null; floatingText = null
+        closeModal()
+        remove(widgetPicker); widgetPicker = null
+        remove(editorPanel); editorPanel = null
+        widgets.keys.toList().forEach { removeWidget(it) }
+        remove(bubble); bubble = null
         orientationListener?.disable(); orientationListener = null
-        stopForeground(true); stopSelf()
+        handler.removeCallbacksAndMessages(null)
+        stopForeground(true)
+        stopSelf()
     }
+
     override fun onDestroy() {
+        if (::wm.isInitialized) {
+            closeModal()
+            remove(widgetPicker)
+            remove(editorPanel)
+            widgets.keys.toList().forEach { removeWidget(it) }
+            remove(bubble); bubble = null
+        }
         orientationListener?.disable(); orientationListener = null
-        if (::wm.isInitialized) stopOverlay()
         super.onDestroy()
     }
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 }
