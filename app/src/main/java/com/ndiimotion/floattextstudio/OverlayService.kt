@@ -90,7 +90,7 @@ class OverlayService : Service() {
         toolbar = row
         val p = lp(-2, dp(52)).apply { x = dp(12); y = dp(80) }
         wm.addView(row, p)
-        drag(row, row, p)
+        drag(brand, row, p)
         createBubble()
     }
 
