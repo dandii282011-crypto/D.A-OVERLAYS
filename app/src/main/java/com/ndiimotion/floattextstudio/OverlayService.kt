@@ -374,14 +374,14 @@ class OverlayService : Service() {
         root.addView(header, FrameLayout.LayoutParams(-1, dp(31), Gravity.TOP))
 
         val resize = TextView(this).apply {
-            text = "↘"; textSize = 19f; gravity = Gravity.CENTER
+            text = "↘"; textSize = 25f; gravity = Gravity.CENTER
             setTextColor(Color.WHITE); background = rounded(0xCC252525.toInt(), 0, 6)
             visibility = View.GONE
         }
-        root.addView(resize, FrameLayout.LayoutParams(dp(34), dp(31), Gravity.BOTTOM or Gravity.RIGHT))
+        root.addView(resize, FrameLayout.LayoutParams(dp(50), dp(50), Gravity.BOTTOM or Gravity.RIGHT))
 
-        val width = if (web) (screenWidth() * .78f).toInt().coerceAtLeast(dp(180)) else dp(285)
-        val height = if (web) (screenHeight() * .25f).toInt().coerceAtLeast(dp(145)) else dp(76)
+        val width = if (web) (screenWidth() * .58f).toInt().coerceAtLeast(dp(150)) else dp(240)
+        val height = if (web) (screenHeight() * .20f).toInt().coerceAtLeast(dp(110)) else dp(64)
         val params = lp(width, height).apply {
             x = dp(24 + ((id - 1) % 3) * 18)
             y = dp(150 + ((id - 1) % 4) * 24)
@@ -433,8 +433,8 @@ class OverlayService : Service() {
                 }
                 MotionEvent.ACTION_MOVE -> {
                     data?.let {
-                        item.lp.width = (it[2] + event.rawX - it[0]).toInt().coerceIn(dp(120), screenWidth())
-                        item.lp.height = (it[3] + event.rawY - it[1]).toInt().coerceIn(dp(55), screenHeight())
+                        item.lp.width = (it[2] + event.rawX - it[0]).toInt().coerceIn(dp(90), screenWidth())
+                        item.lp.height = (it[3] + event.rawY - it[1]).toInt().coerceIn(dp(48), screenHeight())
                         clamp(item.lp)
                         try { wm.updateViewLayout(item.root, item.lp) } catch (_: Exception) {}
                     }
@@ -454,7 +454,9 @@ class OverlayService : Service() {
         var flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        if (!editMode && !item.web) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        // Saat panel editor ditutup, semua widget melepas sentuhan agar game/aplikasi di bawahnya bisa ditekan.
+        // Saat editor terbuka, WebView tetap interaktif dan header/handle dipakai untuk mengatur posisi/ukuran.
+        if (!editMode) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         item.lp.flags = flags
         try { wm.updateViewLayout(item.root, item.lp) } catch (_: Exception) {}
     }
