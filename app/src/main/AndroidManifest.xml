@@ -2,7 +2,7 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <application android:theme="@style/AppTheme" android:label="FloatText Studio" android:usesCleartextTraffic="true">
+    <application android:theme="@style/AppTheme" android:label="D.A OVERLAYS" android:icon="@drawable/ic_da_launcher" android:usesCleartextTraffic="true">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
