@@ -397,43 +397,47 @@ class OverlayService : Service() {
         setTextColor(Color.WHITE); setOnClickListener { action() }
     }
 
-    private fun dragListener(item: Widget) = View.OnTouchListener { _, event ->
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                item.lp.tag = floatArrayOf(event.rawX, event.rawY, item.lp.x.toFloat(), item.lp.y.toFloat())
-                true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val data = item.lp.tag as? FloatArray
-                if (data != null) {
-                    item.lp.x = data[2].toInt() + (event.rawX - data[0]).toInt()
-                    item.lp.y = data[3].toInt() + (event.rawY - data[1]).toInt()
-                    clamp(item.lp)
-                    try { wm.updateViewLayout(item.root, item.lp) } catch (_: Exception) {}
+    private fun dragListener(item: Widget): View.OnTouchListener {
+        var data: FloatArray? = null
+        return View.OnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    data = floatArrayOf(event.rawX, event.rawY, item.lp.x.toFloat(), item.lp.y.toFloat())
+                    true
                 }
-                true
+                MotionEvent.ACTION_MOVE -> {
+                    data?.let {
+                        item.lp.x = it[2].toInt() + (event.rawX - it[0]).toInt()
+                        item.lp.y = it[3].toInt() + (event.rawY - it[1]).toInt()
+                        clamp(item.lp)
+                        try { wm.updateViewLayout(item.root, item.lp) } catch (_: Exception) {}
+                    }
+                    true
+                }
+                else -> true
             }
-            else -> true
         }
     }
 
-    private fun resizeListener(item: Widget) = View.OnTouchListener { _, event ->
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                item.lp.tag = floatArrayOf(event.rawX, event.rawY, item.lp.width.toFloat(), item.lp.height.toFloat())
-                true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val data = item.lp.tag as? FloatArray
-                if (data != null) {
-                    item.lp.width = (data[2] + event.rawX - data[0]).toInt().coerceIn(dp(120), screenWidth())
-                    item.lp.height = (data[3] + event.rawY - data[1]).toInt().coerceIn(dp(55), screenHeight())
-                    clamp(item.lp)
-                    try { wm.updateViewLayout(item.root, item.lp) } catch (_: Exception) {}
+    private fun resizeListener(item: Widget): View.OnTouchListener {
+        var data: FloatArray? = null
+        return View.OnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    data = floatArrayOf(event.rawX, event.rawY, item.lp.width.toFloat(), item.lp.height.toFloat())
+                    true
                 }
-                true
+                MotionEvent.ACTION_MOVE -> {
+                    data?.let {
+                        item.lp.width = (it[2] + event.rawX - it[0]).toInt().coerceIn(dp(120), screenWidth())
+                        item.lp.height = (it[3] + event.rawY - it[1]).toInt().coerceIn(dp(55), screenHeight())
+                        clamp(item.lp)
+                        try { wm.updateViewLayout(item.root, item.lp) } catch (_: Exception) {}
+                    }
+                    true
+                }
+                else -> true
             }
-            else -> true
         }
     }
 
