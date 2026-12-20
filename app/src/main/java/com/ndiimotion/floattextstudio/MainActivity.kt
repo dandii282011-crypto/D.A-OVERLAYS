@@ -10,106 +10,150 @@ import android.view.Gravity
 import android.widget.*
 
 class MainActivity : Activity() {
-    private val bg = 0xFF0D1020.toInt()
-    private val card = 0xFF1B2033.toInt()
+    private val bg = 0xFF0C0E18.toInt()
+    private val card = 0xFF1B2030.toInt()
     private val accent = 0xFF8B5CF6.toInt()
-    private lateinit var textField: EditText
-    private lateinit var urlField: EditText
-    private lateinit var sizeLabel: TextView
+    private lateinit var textInput: EditText
     private lateinit var sizeBar: SeekBar
     private lateinit var colorSpinner: Spinner
+    private lateinit var sourcesBox: LinearLayout
+    private val sourceFields = mutableListOf<EditText>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = bg
         window.navigationBarColor = bg
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(18), dp(20), dp(18)); setBackgroundColor(bg) }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(20))
+            setBackgroundColor(bg)
+        }
         root.addView(TextView(this).apply {
-            text = "D.A"; textSize = 48f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
-            typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+            text = "D.A"; textSize = 52f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            typeface = android.graphics.Typeface.create("sans-serif-black", 1)
         })
         root.addView(TextView(this).apply {
-            text = "TEXT & WEBSOURCE"; textSize = 12f; gravity = Gravity.CENTER; letterSpacing = .2f
+            text = "OVERLAYS  •  TEXT & MULTI WEBSOURCE"
+            textSize = 11f; gravity = Gravity.CENTER; letterSpacing = .12f
             setTextColor(0xFFB9BCE0.toInt())
         })
-        root.addView(label("FLOATING TEXT"))
-        textField = EditText(this).apply {
-            setText("WELCOME TO MY LIVE!"); hint = "Tulis teks yang ingin ditampilkan"
-            setTextColor(Color.WHITE); setHintTextColor(0xFF9299B5.toInt()); minLines = 2
-            setPadding(dp(12), dp(10), dp(12), dp(10)); setBackgroundColor(card)
+        root.addView(section("FLOATING TEXT"))
+        textInput = EditText(this).apply {
+            setText("WELCOME TO MY LIVE!")
+            hint = "Tulis teks overlay..."
+            setTextColor(Color.WHITE); setHintTextColor(0xFF8D94AD.toInt())
+            minLines = 2; setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundColor(card)
         }
-        root.addView(textField, full().apply { topMargin = dp(7) })
-        root.addView(TextView(this).apply { text = "Ukuran teks"; setTextColor(Color.WHITE); setPadding(0, dp(14), 0, 0) })
-        sizeLabel = TextView(this).apply { text = "32 sp"; setTextColor(0xFFB9BCE0.toInt()) }
-        root.addView(sizeLabel)
+        root.addView(textInput, full().apply { topMargin = dp(7) })
+        root.addView(TextView(this).apply {
+            text = "Latar teks: TRANSPARAN (tanpa kotak/background)"
+            textSize = 11f; setTextColor(0xFF8EE6C2.toInt())
+            setPadding(0, dp(8), 0, dp(4))
+        })
+        root.addView(TextView(this).apply { text = "Ukuran"; setTextColor(Color.WHITE) })
+        val sizeText = TextView(this).apply { text = "32 sp"; setTextColor(0xFFB9BCE0.toInt()) }
+        root.addView(sizeText)
         sizeBar = SeekBar(this).apply {
             max = 68; progress = 20
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) { sizeLabel.text = "${p + 12} sp" }
+                override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) { sizeText.text = "${p + 12} sp" }
                 override fun onStartTrackingTouch(s: SeekBar?) {}
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
         }
         root.addView(sizeBar)
-        root.addView(label("WARNA TEKS"))
+        root.addView(TextView(this).apply {
+            text = "Warna huruf"; setTextColor(Color.WHITE); setPadding(0, dp(8), 0, dp(4))
+        })
         colorSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf("Putih", "Kuning", "Cyan", "Pink", "Hijau", "Merah"))
+                listOf("Putih", "Kuning", "Cyan", "Pink", "Hijau neon", "Merah"))
         }
         root.addView(colorSpinner, full())
-        root.addView(label("WEBSOURCE / SOCIABUZZ"))
-        urlField = EditText(this).apply {
-            hint = "Tempel URL browser-source di sini"; setSingleLine(true)
-            setTextColor(Color.WHITE); setHintTextColor(0xFF9299B5.toInt())
-            setPadding(dp(12), dp(10), dp(12), dp(10)); setBackgroundColor(card)
-        }
-        root.addView(urlField, full().apply { topMargin = dp(7) })
+
+        root.addView(section("MULTI WEBSOURCE"))
         root.addView(TextView(this).apply {
-            text = "Teks memiliki background transparan. WebSource ditampilkan dalam jendela melayang yang bisa digeser."
-            textSize = 11f; setTextColor(0xFF9299B5.toInt()); setPadding(0, dp(9), 0, dp(10))
+            text = "Tambahkan beberapa URL sekaligus. Setiap WebSource tampil di jendela terpisah dan bisa digeser atau ditutup sendiri."
+            textSize = 11f; setTextColor(0xFF9AA1BC.toInt()); setPadding(0, 0, 0, dp(8))
         })
-        button(root, "AKTIFKAN / PERBARUI OVERLAY") { startOverlay() }
-        button(root, "IZIN TAMPIL DI ATAS APLIKASI") {
-            if (!Settings.canDrawOverlays(this))
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            else Toast.makeText(this, "Izin overlay sudah aktif", Toast.LENGTH_SHORT).show()
+        sourcesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(sourcesBox, full())
+        addSourceField()
+        val add = Button(this).apply {
+            text = "+ TAMBAH WEBSOURCE"; isAllCaps = false; setTextColor(Color.WHITE)
+            setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF34304D.toInt()))
+            setOnClickListener { addSourceField() }
         }
-        button(root, "HENTIKAN OVERLAY") { stopService(Intent(this, OverlayService::class.java)) }
+        root.addView(add, full().apply { topMargin = dp(8) })
+
+        root.addView(section("KONTROL"))
+        action(root, "AKTIFKAN / PERBARUI OVERLAY") { startOverlay() }
+        action(root, "IZIN TAMPIL DI ATAS APLIKASI") {
+            if (!Settings.canDrawOverlays(this)) startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            else toast("Izin overlay sudah aktif")
+        }
+        action(root, "HENTIKAN SEMUA OVERLAY") { stopService(Intent(this, OverlayService::class.java)); toast("Overlay dihentikan") }
         root.addView(TextView(this).apply {
-            text = "Saat bermain, tekan tombol TEXT atau WEB pada bar D.A untuk mengedit tanpa keluar dari game."
-            textSize = 11f; setTextColor(0xFF9299B5.toInt()); setPadding(0, dp(14), 0, 0)
+            text = "Edit teks dan tambah WebSource baru juga bisa dilakukan dari bar D.A saat game berjalan."
+            textSize = 11f; setTextColor(0xFF8D94AD.toInt()); setPadding(0, dp(14), 0, 0)
         })
-        setContentView(ScrollView(this).apply { addView(root) })
+        setContentView(ScrollView(this).apply { isFillViewport = true; addView(root) })
+    }
+
+    private fun addSourceField() {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val field = EditText(this).apply {
+            hint = "URL browser-source / Sociabuzz"
+            setTextColor(Color.WHITE); setHintTextColor(0xFF8D94AD.toInt())
+            setSingleLine(true); setPadding(dp(10), dp(8), dp(10), dp(8))
+            setBackgroundColor(card)
+        }
+        sourceFields.add(field)
+        row.addView(field, LinearLayout.LayoutParams(0, dp(52), 1f))
+        val remove = TextView(this).apply {
+            text = "  ×  "; textSize = 24f; gravity = Gravity.CENTER
+            setTextColor(0xFFFF8A9A.toInt())
+            setOnClickListener {
+                sourceFields.remove(field); sourcesBox.removeView(row)
+                if (sourceFields.isEmpty()) addSourceField()
+            }
+        }
+        row.addView(remove, LinearLayout.LayoutParams(dp(44), dp(52)))
+        sourcesBox.addView(row, full().apply { bottomMargin = dp(6) })
     }
 
     private fun startOverlay() {
         if (!Settings.canDrawOverlays(this)) {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            Toast.makeText(this, "Izinkan tampil di atas aplikasi, lalu tekan aktifkan lagi.", Toast.LENGTH_LONG).show()
+            toast("Izinkan tampil di atas aplikasi, lalu tekan aktifkan lagi.")
             return
         }
-        val colors = intArrayOf(Color.WHITE, Color.YELLOW, Color.CYAN, 0xFFFF66CC.toInt(), 0xFF7CFF6B.toInt(), Color.RED)
+        val palette = intArrayOf(Color.WHITE, Color.YELLOW, Color.CYAN, 0xFFFF66CC.toInt(), 0xFF7CFF6B.toInt(), Color.RED)
+        val urls = ArrayList(sourceFields.map { it.text.toString().trim() }.filter { it.isNotBlank() })
         val i = Intent(this, OverlayService::class.java).apply {
-            putExtra("text", textField.text.toString())
+            putExtra("text", textInput.text.toString())
             putExtra("size", sizeBar.progress + 12)
-            putExtra("color", colors[colorSpinner.selectedItemPosition])
-            putExtra("url", urlField.text.toString().trim())
+            putExtra("color", palette[colorSpinner.selectedItemPosition])
+            putStringArrayListExtra("web_urls", urls)
         }
         if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
-        Toast.makeText(this, "D.A Overlay diaktifkan", Toast.LENGTH_SHORT).show()
+        toast("Overlay aktif • ${urls.size} WebSource")
     }
 
-    private fun label(s: String) = TextView(this).apply {
-        text = s; textSize = 11f; typeface = android.graphics.Typeface.DEFAULT_BOLD
-        setTextColor(0xFFB9BCE0.toInt()); setPadding(0, dp(18), 0, dp(5))
+    private fun section(title: String) = TextView(this).apply {
+        text = title; textSize = 12f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setTextColor(0xFFC7B6FF.toInt()); setPadding(0, dp(20), 0, dp(7))
     }
-    private fun button(parent: LinearLayout, title: String, action: () -> Unit) {
-        parent.addView(Button(this).apply {
+    private fun action(root: LinearLayout, title: String, run: () -> Unit) {
+        root.addView(Button(this).apply {
             text = title; isAllCaps = false; textSize = 13f; setTextColor(Color.WHITE)
             setBackgroundTintList(android.content.res.ColorStateList.valueOf(accent))
-            setOnClickListener { action() }
-        }, full().apply { topMargin = dp(7) })
+            setOnClickListener { run() }
+        }, full().apply { topMargin = dp(5) })
     }
     private fun full() = LinearLayout.LayoutParams(-1, -2)
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 }
