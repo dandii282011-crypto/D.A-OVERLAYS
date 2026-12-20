@@ -24,6 +24,10 @@ class OverlayService : Service() {
     private var textView: TextView? = null
     private var panelParams: WindowManager.LayoutParams? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
+    private var savedText = "WELCOME!"
+    private var savedSize = 24
+    private var savedColor = Color.WHITE
+    private var savedUrl = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -33,7 +37,8 @@ class OverlayService : Service() {
         val size = intent?.getIntExtra("size", 24) ?: 24
         val color = intent?.getIntExtra("color", Color.WHITE) ?: Color.WHITE
         val url = intent?.getStringExtra("url")?.trim().orEmpty()
-        showOrUpdate(text, size, color, url)
+        savedText = text; savedSize = size; savedColor = color; savedUrl = normalizeUrl(url)
+        showOrUpdate(savedText, savedSize, savedColor, savedUrl)
         return START_STICKY
     }
 
@@ -124,6 +129,8 @@ class OverlayService : Service() {
         addBubble()
     }
 
+    private fun normalizeUrl(value: String): String = if (value.isBlank() || value.startsWith("http://") || value.startsWith("https://")) value else "https://$value"
+
     private fun addWeb(url: String) {
         val view = WebView(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
@@ -182,9 +189,7 @@ class OverlayService : Service() {
     }
 
     private fun expandPanel() {
-        val intent = packageManager.getLaunchIntentForPackage(packageName)
-        intent?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        startActivity(intent)
+        if (panel == null) showOrUpdate(savedText, savedSize, savedColor, savedUrl)
     }
 
     private fun makeDraggable(handle: View, target: View, params: WindowManager.LayoutParams) {
