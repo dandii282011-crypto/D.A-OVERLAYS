@@ -51,8 +51,13 @@ class OverlayService : Service() {
         webH = (intent?.getIntExtra("web_height", 260) ?: 260).coerceIn(100, 900)
         if (!::wm.isInitialized) wm = getSystemService(WINDOW_SERVICE) as WindowManager
         if (toolbar == null) createToolbar()
-        if (floatingText == null) createFloatingText()
-        if (webUrl.isNotBlank()) showWeb()
+        if (floatingText == null) createFloatingText() else floatingText?.apply {
+            text = textValue
+            textSize = textSizePx
+            setTextColor(textColor)
+            visibility = View.VISIBLE
+        }
+        if (webUrl.isNotBlank()) showWeb() else removeWeb()
         return START_STICKY
     }
 
@@ -84,7 +89,7 @@ class OverlayService : Service() {
         row.addView(brand)
         addButton(row, "T") { openEditor(false) }
         addButton(row, "WEB") { openEditor(true) }
-        addButton(row, "TOOLS") { showTools() }
+        addButton(row, "SHOW") { floatingText?.visibility = if (floatingText?.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
         addButton(row, "−") { minimizeToolbar() }
         addButton(row, "×") { stopOverlay() }
         toolbar = row
