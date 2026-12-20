@@ -27,7 +27,7 @@ class OverlayService : Service() {
     private var savedText = "WELCOME!"
     private var savedSize = 24
     private var savedColor = Color.WHITE
-    private var savedUrl = ""
+    private var savedUrl = ""\n    private var webWidth = 392\n    private var webHeight = 294\n    private var webOpacity = 1f
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -37,7 +37,7 @@ class OverlayService : Service() {
         val size = intent?.getIntExtra("size", 24) ?: 24
         val color = intent?.getIntExtra("color", Color.WHITE) ?: Color.WHITE
         val url = intent?.getStringExtra("url")?.trim().orEmpty()
-        savedText = text; savedSize = size; savedColor = color; savedUrl = normalizeUrl(url)
+        savedText = text; savedSize = size; savedColor = color; savedUrl = normalizeUrl(url)\n        webWidth = (intent?.getIntExtra("web_width", 392) ?: 392).coerceIn(160, 1200)\n        webHeight = (intent?.getIntExtra("web_height", 294) ?: 294).coerceIn(120, 1000)\n        webOpacity = (intent?.getFloatExtra("web_opacity", 1f) ?: 1f).coerceIn(0.1f, 1f)
         showOrUpdate(savedText, savedSize, savedColor, savedUrl)
         return START_STICKY
     }
@@ -134,7 +134,7 @@ class OverlayService : Service() {
     private fun addWeb(url: String) {
         val view = WebView(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
-            alpha = 1f
+            alpha = webOpacity
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.loadsImagesAutomatically = true
@@ -145,7 +145,7 @@ class OverlayService : Service() {
         }
         web = view
         val params = WindowManager.LayoutParams(
-            dp(310), dp(210), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            dp(webWidth), dp(webHeight), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(230) }
@@ -155,8 +155,8 @@ class OverlayService : Service() {
     private fun addBubble() {
         if (bubble != null) return
         val b = TextView(this).apply {
-            text = "DA"
-            textSize = 13f
+            text = "D.A"
+            textSize = 15f\n            typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setBackgroundColor(0xFF7057E8.toInt())
