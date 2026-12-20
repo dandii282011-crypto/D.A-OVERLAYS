@@ -13,6 +13,7 @@ import android.text.InputType
 import android.view.*
 import android.view.inputmethod.InputMethodManager
 import android.view.ScaleGestureDetector
+import android.view.OrientationEventListener
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -32,6 +33,7 @@ class OverlayService : Service() {
     private var textSizeSp = 32f
     private var textColor = Color.WHITE
     private var textVisible = true
+    private var orientationListener: OrientationEventListener? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -41,6 +43,11 @@ class OverlayService : Service() {
         textSizeSp = (intent?.getIntExtra("size", 32) ?: 32).toFloat()
         textColor = intent?.getIntExtra("color", Color.WHITE) ?: Color.WHITE
         if (!::wm.isInitialized) wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        if (orientationListener == null) {
+            orientationListener = object : OrientationEventListener(this) {
+                override fun onOrientationChanged(orientation: Int) { clampAllWindows() }
+            }.also { if (it.canDetectOrientation()) it.enable() }
+        }
         if (toolbar == null) createToolbar()
         if (floatingText == null) createFloatingText() else updateFloatingText()
         val urls = intent?.getStringArrayListExtra("web_urls")
@@ -112,8 +119,31 @@ class OverlayService : Service() {
         floatingText = tv
         val p = lp(-2, -2).apply { x = dp(10); y = dp(180) }
         wm.addView(tv, p)
-        drag(tv, tv, p)
-        tv.setOnClickListener { openTextEditor() }
+        val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                textSizeSp = (textSizeSp * detector.scaleFactor).coerceIn(10f, 120f)
+                tv.textSize = textSizeSp
+                return true
+            }
+        })
+        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
+        tv.setOnTouchListener { v, event ->
+            scaleDetector.onTouchEvent(event)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downX=event.rawX; downY=event.rawY; startX=p.x; startY=p.y; moved=false; true }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!scaleDetector.isInProgress) {
+                        val dx=event.rawX-downX; val dy=event.rawY-downY
+                        if (kotlin.math.abs(dx)>dp(3) || kotlin.math.abs(dy)>dp(3)) moved=true
+                        p.x=startX+dx.toInt(); p.y=startY+dy.toInt()
+                        clampParams(p); try { wm.updateViewLayout(v,p) } catch (_: Exception) {}
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> { if (!moved && !scaleDetector.isInProgress) openTextEditor(); true }
+                else -> true
+            }
+        }
     }
 
     private fun updateFloatingText() {
@@ -292,12 +322,13 @@ class OverlayService : Service() {
             setPadding(dp(5), 0, dp(5), 0)
         }
         frame.addView(resize, LinearLayout.LayoutParams(dp(34), dp(27)).apply { gravity = Gravity.END })
-        val width = (resources.displayMetrics.widthPixels * 0.78f).toInt().coerceAtLeast(dp(220))
-        val height = (resources.displayMetrics.heightPixels * 0.32f).toInt().coerceAtLeast(dp(180))
+        val width = (resources.displayMetrics.widthPixels * 0.78f).toInt().coerceAtLeast(dp(180))
+        val height = (resources.displayMetrics.heightPixels * 0.32f).toInt().coerceAtLeast(dp(140))
         val p = lp(width, height).apply {
             x = dp(10 + ((id - 1) % 3) * 18)
-            y = dp(245 + ((id - 1) % 4) * 22)
+            y = dp(120 + ((id - 1) % 4) * 24)
         }
+        clampParams(p)
         wm.addView(frame, p)
         webFrames[id] = frame
         webViews[id] = view
@@ -309,7 +340,8 @@ class OverlayService : Service() {
                     MotionEvent.ACTION_DOWN -> { startX=e.rawX; startY=e.rawY; startW=p.width; startH=p.height; return true }
                     MotionEvent.ACTION_MOVE -> {
                         p.width = (startW + e.rawX - startX).toInt().coerceIn(dp(150), resources.displayMetrics.widthPixels)
-                        p.height = (startH + e.rawY - startY).toInt().coerceIn(dp(120), resources.displayMetrics.heightPixels)
+                        p.height = (startH + e.rawY - startY).toInt().coerceIn(dp(110), resources.displayMetrics.heightPixels)
+                        clampParams(p)
                         try { wm.updateViewLayout(frame, p) } catch (_: Exception) {}
                         return true
                     }
@@ -340,12 +372,38 @@ class OverlayService : Service() {
                     val dx=event.rawX-sx; val dy=event.rawY-sy
                     if (kotlin.math.abs(dx)>dp(3) || kotlin.math.abs(dy)>dp(3)) moved=true
                     params.x=ox+dx.toInt(); params.y=oy+dy.toInt()
+                    clampParams(params)
                     try { wm.updateViewLayout(target,params) } catch (_: Exception) {}
                     true
                 }
                 MotionEvent.ACTION_UP -> { if (!moved && handle===target) handle.performClick(); true }
                 else -> true
             }
+        }
+    }
+
+    private fun clampParams(p: WindowManager.LayoutParams) {
+        val dm = resources.displayMetrics
+        val maxX = (dm.widthPixels - if (p.width > 0) p.width else dp(80)).coerceAtLeast(0)
+        val maxY = (dm.heightPixels - if (p.height > 0) p.height else dp(60)).coerceAtLeast(0)
+        p.x = p.x.coerceIn(0, maxX)
+        p.y = p.y.coerceIn(0, maxY)
+    }
+
+    private fun clampAllWindows() {
+        if (!::wm.isInitialized) return
+        val entries = mutableListOf<Pair<View, WindowManager.LayoutParams>>()
+        fun add(v: View?) {
+            if (v != null) {
+                val p = v.layoutParams as? WindowManager.LayoutParams
+                if (p != null) entries.add(v to p)
+            }
+        }
+        add(toolbar); add(bubble); add(floatingText)
+        webFrames.values.forEach { add(it) }
+        entries.forEach { (v,p) ->
+            clampParams(p)
+            try { wm.updateViewLayout(v,p) } catch (_: Exception) {}
         }
     }
 
@@ -356,9 +414,11 @@ class OverlayService : Service() {
             view?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         }
         toolbar = null; bubble = null; floatingText = null
+        orientationListener?.disable(); orientationListener = null
         stopForeground(true); stopSelf()
     }
     override fun onDestroy() {
+        orientationListener?.disable(); orientationListener = null
         if (::wm.isInitialized) stopOverlay()
         super.onDestroy()
     }
