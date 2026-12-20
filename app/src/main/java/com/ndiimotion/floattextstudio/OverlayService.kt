@@ -178,12 +178,14 @@ class OverlayService : Service() {
             background = rounded(0xF21D1D1D.toInt(), 0, 20)
             elevation = dp(8).toFloat()
         }
-        panel.addView(TextView(this).apply {
-            text = "━"
-            textSize = 17f
+        val dragHandle = TextView(this).apply {
+            text = "━━━━"
+            textSize = 13f
             gravity = Gravity.CENTER
-            setTextColor(0xFF777777.toInt())
-        }, LinearLayout.LayoutParams(-1, dp(18)))
+            setTextColor(0xFF888888.toInt())
+            contentDescription = "Geser panel editor"
+        }
+        panel.addView(dragHandle, LinearLayout.LayoutParams(-1, dp(24)))
         val tabs = LinearLayout(this).apply { gravity = Gravity.CENTER }
         tabs.addView(tab("Editor", true) { editMode = true; refreshWidgets() }, weight())
         tabs.addView(tab("Stream", false) {
@@ -215,9 +217,33 @@ class OverlayService : Service() {
         panel.addView(actions, LinearLayout.LayoutParams(-1, dp(58)))
 
         editorPanel = panel
-        val params = lp(-1, dp(122)).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            y = 0
+        // Panel editor mengambang di tengah-bawah dan dapat dipindahkan lewat handle.
+        val panelWidth = (screenWidth() * .78f).toInt().coerceIn(dp(260), dp(360))
+        val params = lp(panelWidth, dp(128)).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = ((screenWidth() - panelWidth) / 2).coerceAtLeast(0)
+            y = (screenHeight() * .58f).toInt().coerceAtMost(screenHeight() - dp(150))
+        }
+        var startX = 0f
+        var startY = 0f
+        var originX = 0
+        var originY = 0
+        dragHandle.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = event.rawX; startY = event.rawY
+                    originX = params.x; originY = params.y
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    params.x = originX + (event.rawX - startX).toInt()
+                    params.y = originY + (event.rawY - startY).toInt()
+                    clamp(params)
+                    try { wm.updateViewLayout(panel, params) } catch (_: Exception) {}
+                    true
+                }
+                else -> true
+            }
         }
         wm.addView(panel, params)
     }
