@@ -500,9 +500,13 @@ class OverlayService : Service() {
         var flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        // Widget tetap menerima sentuhan pada area bounds-nya di kedua mode.
-        // FLAG_NOT_TOUCH_MODAL meneruskan sentuhan di luar widget ke aplikasi/game.
-        // FLAG_NOT_TOUCHABLE sengaja tidak dipakai agar tombol WebView tetap bisa diklik.
+        // Mode biasa: seluruh area widget tembus sentuhan agar game/aplikasi di
+        // belakangnya tetap bisa diketuk dan digeser.
+        // Mode Editor: widget menerima sentuhan untuk drag, resize, dan kontrol.
+        // WebSource dibuka/diklik saat Mode Editor aktif.
+        if (!editMode) {
+            flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
         item.lp.flags = flags
         try { wm.updateViewLayout(item.root, item.lp) } catch (_: Exception) {}
     }
