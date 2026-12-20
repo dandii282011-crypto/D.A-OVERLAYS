@@ -68,6 +68,7 @@ class OverlayService : Service() {
         val lp: WindowManager.LayoutParams,
         val header: LinearLayout,
         val resize: TextView,
+        val moveHandle: TextView,
         var webView: WebView? = null,
         var textView: TextView? = null,
         var text: String = "",
@@ -392,7 +393,7 @@ class OverlayService : Service() {
             visibility = View.GONE
         }
         header.addView(TextView(this).apply {
-            text = if (web) "Web-source $id" else "Text $id"
+            text = if (web) "Web $id" else "Text $id"
             textSize = 10f; setTextColor(Color.WHITE); setPadding(dp(5), 0, dp(5), 0)
         }, LinearLayout.LayoutParams(0, -1, 1f))
         header.addView(control("⚙") { editWidget(id) }, LinearLayout.LayoutParams(dp(34), dp(30)))
@@ -406,18 +407,31 @@ class OverlayService : Service() {
         }
         root.addView(resize, FrameLayout.LayoutParams(dp(50), dp(50), Gravity.BOTTOM or Gravity.RIGHT))
 
+        val moveHandle = TextView(this).apply {
+            text = "⠿"
+            textSize = 25f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = rounded(0xCC202020.toInt(), 0, 24)
+            elevation = dp(6).toFloat()
+            visibility = View.GONE
+            contentDescription = "Geser overlay"
+        }
+        root.addView(moveHandle, FrameLayout.LayoutParams(dp(54), dp(42), Gravity.CENTER))
+
         val width = if (web) (screenWidth() * .58f).toInt().coerceAtLeast(dp(150)) else dp(240)
         val height = if (web) (screenHeight() * .20f).toInt().coerceAtLeast(dp(110)) else dp(64)
         val params = lp(width, height).apply {
             x = dp(24 + ((id - 1) % 3) * 18)
             y = dp(150 + ((id - 1) % 4) * 24)
         }
-        val item = Widget(id, web, root, params, header, resize)
+        val item = Widget(id, web, root, params, header, resize, moveHandle)
         if (web) item.webView = content as WebView else item.textView = content as TextView
         widgets[id] = item
         wm.addView(root, params)
         applyMode(item)
         header.setOnTouchListener(dragListener(item))
+        moveHandle.setOnTouchListener(dragListener(item))
         resize.setOnTouchListener(resizeListener(item))
         return item
     }
@@ -474,15 +488,16 @@ class OverlayService : Service() {
     private fun applyMode(item: Widget) {
         item.header.visibility = if (editMode) View.VISIBLE else View.GONE
         item.resize.visibility = if (editMode) View.VISIBLE else View.GONE
+        item.moveHandle.visibility = if (editMode) View.VISIBLE else View.GONE
         item.root.foreground = if (editMode) GradientDrawable().apply {
             setColor(Color.TRANSPARENT); setStroke(dp(1), blue)
         } else null
         var flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        // Saat panel editor ditutup, semua widget melepas sentuhan agar game/aplikasi di bawahnya bisa ditekan.
-        // Saat editor terbuka, WebView tetap interaktif dan header/handle dipakai untuk mengatur posisi/ukuran.
-        if (!editMode) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        // Widget tetap menerima sentuhan pada area bounds-nya di kedua mode.
+        // FLAG_NOT_TOUCH_MODAL meneruskan sentuhan di luar widget ke aplikasi/game.
+        // FLAG_NOT_TOUCHABLE sengaja tidak dipakai agar tombol WebView tetap bisa diklik.
         item.lp.flags = flags
         try { wm.updateViewLayout(item.root, item.lp) } catch (_: Exception) {}
     }
