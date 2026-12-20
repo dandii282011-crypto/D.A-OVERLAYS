@@ -12,7 +12,7 @@ import android.widget.*
 
 class MainActivity : Activity() {
     private val bg = Color.rgb(24, 24, 24)
-    private val orange = Color.rgb(255, 128, 0)
+    private val blue = Color.rgb(45, 125, 235)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,7 +34,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(orange)
+                setColor(blue)
                 cornerRadius = dp(22).toFloat()
             }
         }
@@ -57,7 +57,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(6), 0, dp(28))
         }, LinearLayout.LayoutParams(-1, -2))
 
-        root.addView(action("BUKA EDITOR OVERLAY", orange) { startOverlay() },
+        root.addView(action("BUKA EDITOR OVERLAY", blue) { startOverlay() },
             LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(10) })
 
         root.addView(action("IZIN TAMPIL DI ATAS APLIKASI", 0xFF383838.toInt()) {
