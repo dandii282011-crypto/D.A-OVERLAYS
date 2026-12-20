@@ -14,6 +14,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import org.json.JSONArray
+import org.json.JSONObject
 import android.text.InputType
 import android.util.DisplayMetrics
 import android.view.Gravity
@@ -87,7 +89,10 @@ class OverlayService : Service() {
         }
         startForegroundCompat()
         if (!::wm.isInitialized) wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        if (bubble == null) createBubble()
+        if (bubble == null) {
+            createBubble()
+            restoreWidgets()
+        }
         if (orientationListener == null) {
             orientationListener = object : OrientationEventListener(this) {
                 override fun onOrientationChanged(orientation: Int) {
@@ -726,7 +731,7 @@ class OverlayService : Service() {
         modal = null
     }
 
-    private fun removeWidget(id: Int) {
+    private fun removeWidget(id: Int, persist: Boolean = true) {
         val item = widgets.remove(id) ?: return
         if (lastTextId == id) lastTextId = widgets.values.lastOrNull { !it.web }?.id
         remove(item.root)
@@ -736,6 +741,7 @@ class OverlayService : Service() {
             removeAllViews()
             destroy()
         }
+        if (persist) saveWidgets()
     }
 
     private fun removeAllWidgets() {
@@ -793,10 +799,11 @@ class OverlayService : Service() {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     private fun stopOverlay() {
+        saveWidgets()
         closeModal()
         remove(widgetPicker); widgetPicker = null
         remove(editorPanel); editorPanel = null
-        widgets.keys.toList().forEach { removeWidget(it) }
+        widgets.keys.toList().forEach { removeWidget(it, persist = false) }
         remove(bubble); bubble = null
         orientationListener?.disable(); orientationListener = null
         handler.removeCallbacksAndMessages(null)
@@ -809,7 +816,8 @@ class OverlayService : Service() {
             closeModal()
             remove(widgetPicker)
             remove(editorPanel)
-            widgets.keys.toList().forEach { removeWidget(it) }
+            saveWidgets()
+            widgets.keys.toList().forEach { removeWidget(it, persist = false) }
             remove(bubble); bubble = null
         }
         orientationListener?.disable(); orientationListener = null
